@@ -9,7 +9,12 @@ def test_missing_api_key_is_rejected(monkeypatch):
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+        
+def test_empty_api_key_is_rejected(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "")
 
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
 
 def test_secret_is_hidden_when_printed(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key")
