@@ -9,7 +9,7 @@ requires-python = ">=3.12"
 dependencies = ["fastapi", "uvicorn[standard]", "pydantic-settings", "fastembed", "psycopg[binary]", "pgvector", "google-genai"]
 
 [project.optional-dependencies]
-dev = ["pytest", "httpx", "ruff"]
+dev = ["pytest", "httpx", "ruff", "scikit-learn"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

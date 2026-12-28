@@ -29,12 +29,23 @@ class GeminiLLM:
             ),
         )
 
-    def complete(self, prompt: str, system: str, model: str) -> LLMReply:
+    def complete(
+        self,
+        prompt: str,
+        system: str,
+        model: str,
+        schema: type[BaseModel] | None = None,
+    ) -> LLMReply:
+        """With a schema, the model must answer as JSON of that shape."""
         started = time.perf_counter()
         response = self.client.models.generate_content(
             model=model,
             contents=prompt,
-            config=types.GenerateContentConfig(system_instruction=system),
+            config=types.GenerateContentConfig(
+                system_instruction=system,
+                response_mime_type="application/json" if schema else None,
+                response_schema=schema,
+            ),
         )
         if not response.text:
             raise RuntimeError("The model returned no text")
