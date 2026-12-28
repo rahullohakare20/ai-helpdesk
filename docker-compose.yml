@@ -1,0 +1,14 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17        # PostgreSQL with pgvector included
+    environment:
+      POSTGRES_USER: helpdesk
+      POSTGRES_PASSWORD: local-only      # for PC only, never for production
+      POSTGRES_DB: helpdesk
+    ports:
+      - "127.0.0.1:5433:5432"            # reachable only from PC
+    volumes:
+      - pgdata:/var/lib/postgresql/data  # keeps data after a restart
+
+volumes:
+  pgdata:
