@@ -13,4 +13,4 @@ def connect() -> psycopg.Connection:
     conn = psycopg.connect(url, autocommit=True)
     conn.execute(SCHEMA.read_text(encoding="utf-8"))  # safe to run again
     register_vector(conn)  # lets us pass numpy arrays as vectors
-    return conn
+    return conn 
