@@ -1,4 +1,4 @@
-"""One ticket, step by step: risk, evidence, draft.
+"""One ticket, step by step: input checks, risk, evidence, draft.
 
 Usage: python experiments/try_draft.py "subject" "body"
 """
@@ -11,6 +11,8 @@ from helpdesk.adapters.db import connect
 from helpdesk.adapters.llm import GeminiLLM
 from helpdesk.config import get_settings
 from helpdesk.generation.drafter import draft_reply, load_article
+from helpdesk.guardrails.input_checks import check_input
+from helpdesk.guardrails.pii import mask_pii
 from helpdesk.ingestion.load import load_tickets
 from helpdesk.ingestion.split import DATA
 from helpdesk.retrieval.evidence import find_evidence
@@ -22,7 +24,13 @@ from helpdesk.triage.risk_rules import assess_risk
 
 
 def main() -> None:
-    subject, body = sys.argv[1], sys.argv[2]
+    check = check_input(sys.argv[1], sys.argv[2])
+    print("input   : masked", check.masked, "| flags", check.reasons)
+    if check.reasons:
+        print("-> a person handles this")
+        return
+    subject, body = check.subject, check.body  # only masked text from here
+    print("sent    :", body)
     llm, model = GeminiLLM(), get_settings().triage_model
 
     triage = classify(subject, body, llm, model)
@@ -48,7 +56,7 @@ def main() -> None:
         subject,
         body,
         {key: load_article(key) for key in evidence.article_ids},
-        [answers[chunk.parent_id] for _, chunk in similar],
+        [mask_pii(answers[chunk.parent_id])[0] for _, chunk in similar],
         llm,
         model,
     )
