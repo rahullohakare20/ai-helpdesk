@@ -8,10 +8,11 @@ import sys
 from fastembed import TextEmbedding
 
 from helpdesk.adapters.db import connect
-from helpdesk.adapters.llm import GeminiLLM
+from helpdesk.adapters.llm import GeminiLLM, LLMError, llm_for
 from helpdesk.config import get_settings
 from helpdesk.generation.drafter import draft_reply, load_article
 from helpdesk.guardrails.input_checks import check_input
+from helpdesk.guardrails.output_checks import check_output
 from helpdesk.guardrails.pii import mask_pii
 from helpdesk.ingestion.load import load_tickets
 from helpdesk.ingestion.split import DATA
@@ -52,13 +53,22 @@ def main() -> None:
         similar = VectorSearch(conn, embedder, "ticket").search(question, top_k=2)
 
     answers = {t.ticket_id: t.answer for t in load_tickets(DATA)}
+    articles = {key: load_article(key) for key in evidence.article_ids}
+
+    def check(draft):
+        judge = get_settings().judge_model
+        problems = check_output(draft, articles, question, llm_for(judge), judge)
+        print("output  :", problems or "passed")
+        return problems
+
     draft = draft_reply(
         subject,
         body,
-        {key: load_article(key) for key in evidence.article_ids},
+        articles,
         [mask_pii(answers[chunk.parent_id])[0] for _, chunk in similar],
         llm,
         model,
+        check,
     )
     if draft is None:
         print("-> no acceptable draft, a person handles this")
@@ -67,4 +77,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except LLMError as error:
+        print(f"-> AI unavailable, a person handles this\n   {error}")

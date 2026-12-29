@@ -1,8 +1,9 @@
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
-from helpdesk.adapters.llm import GeminiLLM
+from helpdesk.adapters.llm import GeminiLLM, GroqLLM, LLMError
 
 
 def fake_client(text: str | None) -> SimpleNamespace:
@@ -24,3 +25,34 @@ def test_reply_includes_token_counts():
 def test_an_empty_answer_is_an_error():
     with pytest.raises(RuntimeError):
         GeminiLLM(fake_client(None)).complete("hi", "be brief", "some-model")
+
+
+def test_a_provider_failure_becomes_our_own_error():
+    def fail(**kwargs):
+        raise httpx.ReadTimeout("too slow")
+
+    client = SimpleNamespace(models=SimpleNamespace(generate_content=fail))
+
+    with pytest.raises(LLMError):
+        GeminiLLM(client).complete("hi", "be brief", "some-model")
+
+
+def groq_with(status: int, body: dict) -> GroqLLM:
+    transport = httpx.MockTransport(lambda r: httpx.Response(status, json=body))
+    return GroqLLM(httpx.Client(transport=transport), api_key="test")
+
+
+def test_groq_reply_is_read():
+    body = {
+        "choices": [{"message": {"content": "hello"}}],
+        "usage": {"prompt_tokens": 4, "completion_tokens": 2},
+    }
+
+    reply = groq_with(200, body).complete("hi", "be brief", "m")
+
+    assert (reply.text, reply.input_tokens, reply.output_tokens) == ("hello", 4, 2)
+
+
+def test_groq_failure_becomes_our_own_error():
+    with pytest.raises(LLMError):
+        groq_with(503, {}).complete("hi", "be brief", "m")

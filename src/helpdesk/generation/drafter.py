@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -45,6 +46,7 @@ def draft_reply(
     past_replies: list[str],
     llm,
     model: str,
+    check: Callable[[Draft], list[str]] | None = None,
 ) -> Draft | None:
     """None means: no acceptable draft, so a person writes the reply."""
     if not articles:
@@ -57,6 +59,12 @@ def draft_reply(
             draft = Draft.model_validate_json(answer.text)
         except ValidationError:
             continue
-        if is_grounded(draft, set(articles)):
+        if not is_grounded(draft, set(articles)):
+            continue
+        problems = check(draft) if check else []
+        if not problems:
             return draft
+        # tell the model what was wrong, so the one redraft can do better
+        notes = "; ".join(problems).replace("<", "&lt;")
+        prompt += f"\n\nYour last draft was rejected. Fix this: {notes}"
     return None

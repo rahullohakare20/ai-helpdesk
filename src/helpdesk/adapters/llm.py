@@ -1,8 +1,9 @@
 import sys
 import time
 
+import httpx
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 from pydantic import BaseModel
 
 from helpdesk.config import get_settings
@@ -18,12 +19,16 @@ class LLMReply(BaseModel):
     seconds: float
 
 
+class LLMError(RuntimeError):
+    """The provider failed. Callers hand the ticket to a person."""
+
+
 class GeminiLLM:
     def __init__(self, client=None):
         self.client = client or genai.Client(
             api_key=get_settings().gemini_api_key.get_secret_value(),
             http_options=types.HttpOptions(
-                timeout=30_000,  # milliseconds: never wait forever
+                timeout=90_000,  # milliseconds: never wait forever
                 # tries 3 times when busy (429) or the server fails (5xx)
                 retry_options=types.HttpRetryOptions(attempts=3),
             ),
@@ -38,17 +43,20 @@ class GeminiLLM:
     ) -> LLMReply:
         """With a schema, the model must answer as JSON of that shape."""
         started = time.perf_counter()
-        response = self.client.models.generate_content(
-            model=model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=system,
-                response_mime_type="application/json" if schema else None,
-                response_schema=schema,
-            ),
-        )
+        try:
+            response = self.client.models.generate_content(
+                model=model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system,
+                    response_mime_type="application/json" if schema else None,
+                    response_schema=schema,
+                ),
+            )
+        except (errors.APIError, httpx.HTTPError) as error:
+            raise LLMError(f"{model}: {error}") from error
         if not response.text:
-            raise RuntimeError("The model returned no text")
+            raise LLMError("The model returned no text")
 
         usage = response.usage_metadata
         return LLMReply(
@@ -60,6 +68,68 @@ class GeminiLLM:
             + (usage.thoughts_token_count or 0),
             seconds=round(time.perf_counter() - started, 2),
         )
+
+
+class GroqLLM:
+    """Second provider, same interface. Used for the judge."""
+
+    URL = "https://api.groq.com/openai/v1/chat/completions"
+
+    def __init__(self, client: httpx.Client | None = None, api_key: str = ""):
+        if not api_key:
+            key = get_settings().groq_api_key
+            api_key = key.get_secret_value() if key else ""
+        self.api_key = api_key
+        self.client = client or httpx.Client(timeout=30)
+
+    def complete(
+        self,
+        prompt: str,
+        system: str,
+        model: str,
+        schema: type[BaseModel] | None = None,
+    ) -> LLMReply:
+        if not self.api_key:
+            raise LLMError("GROQ_API_KEY is not set")
+        request = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
+        }
+        if schema:
+            request["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": schema.__name__,
+                    "schema": schema.model_json_schema(),
+                },
+            }
+        started = time.perf_counter()
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        try:
+            response = self.client.post(self.URL, json=request, headers=headers)
+            response.raise_for_status()
+            data = response.json()
+            text = data["choices"][0]["message"]["content"]
+            usage = data["usage"]
+        except (httpx.HTTPError, ValueError, KeyError, IndexError) as error:
+            raise LLMError(f"{model}: {error}") from error
+        if not text:
+            raise LLMError("The model returned no text")
+        return LLMReply(
+            text=text,
+            model=model,
+            input_tokens=usage.get("prompt_tokens", 0),
+            output_tokens=usage.get("completion_tokens", 0),
+            seconds=round(time.perf_counter() - started, 2),
+        )
+
+
+def llm_for(model: str) -> GeminiLLM | GroqLLM:
+    """The model's name decides which provider serves it."""
+    return GeminiLLM() if model.startswith("gemini") else GroqLLM()
 
 
 def main() -> None:
