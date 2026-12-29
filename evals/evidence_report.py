@@ -28,7 +28,7 @@ def main() -> None:
     with connect() as conn:
         search = VectorSearch(conn, TextEmbedding(MODEL_NAME), "article")
 
-        print("answerable (score, right article found?)")
+        print("answerable (similarity, right article first?)")
         for row in answerable:
             found = find_evidence(row["question"], search, reranker, float("-inf"))
             right = row["article_id"] in found.article_ids[:1]
