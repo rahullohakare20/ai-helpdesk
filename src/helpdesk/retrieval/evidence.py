@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel
 
+from helpdesk.retrieval.hybrid import fuse
+
 # Top similarity needed. Chosen with evals/gate_compare.py on 22 questions.
 THRESHOLD = 0.62
 
@@ -18,13 +20,19 @@ def find_evidence(
     reranker,
     threshold: float = THRESHOLD,
     max_articles: int = 2,
+    keyword=None,
 ) -> Evidence:
-    """Similarity decides whether to answer. The reranker decides the order."""
+    """Similarity decides whether to answer. Keywords add candidates.
+    The reranker decides the order.
+    """
     results = search.search(question, top_k=10)
     best = max((score for score, _ in results), default=None)
     if best is None or best < threshold:
         return Evidence(enough=False, best_score=best, article_ids=[])
 
+    if keyword:
+        # the gate above stays on similarity: fused scores mean something else
+        results = fuse([results, keyword.search(question, top_k=10)], top_k=10)
     chunks = [chunk for _, chunk in results]
     scores = list(reranker.rerank(question, [chunk.text for chunk in chunks]))
     ranked = sorted(zip(scores, chunks), key=lambda pair: pair[0], reverse=True)

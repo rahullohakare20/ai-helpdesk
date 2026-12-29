@@ -21,7 +21,8 @@ class Settings(BaseSettings):
 
     triage_model: str = "gemini-3.1-flash-lite"
     judge_model: str = "openai/gpt-oss-120b"
-    fallback_model: str = "openai/gpt-oss-20b"
+    fallback_model: str = "openai/gpt-oss-20b"  # backup writer
+    judge_fallback_model: str = "gemini-3.8-flash"  # backup judge
 
 
 @lru_cache

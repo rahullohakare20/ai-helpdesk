@@ -16,6 +16,7 @@ class FakeLLM:
             "Draft": f'{{"kind": "{kind}", "reply": "{ASK}", '
             '"article_ids": ["KB-007"]}',
             "Grounding": '{"supported": true, "unsupported_claims": []}',
+            "Rewrite": '{"query": "charged twice"}',
             "RequestOnly": f'{{"only_asks_for_details": {str(only_asks).lower()}}}',
         }
 
@@ -81,7 +82,10 @@ def test_risky_ticket_stops_before_drafting():
 
 
 def test_weak_evidence_goes_to_a_person():
-    assert run(similarity=0.3)["path"][-1] == "evidence"
+    result = run(similarity=0.3)
+
+    assert result["outcome"] == "manual"
+    assert result["path"][-2:] == ["rewrite", "evidence"]
 
 
 def test_personal_data_is_masked_inside_the_workflow():
@@ -92,3 +96,35 @@ def test_a_crash_hands_the_ticket_to_a_person():
     result = run_ticket(build_graph(None), "s", "I was charged twice")
 
     assert result["outcome"] == "manual"
+
+
+class SecondTimeLucky:
+    """Finds nothing good at first, then a match after the rewrite."""
+
+    def __init__(self):
+        self.queries: list[str] = []
+
+    def search(self, query, top_k):
+        self.queries.append(query)
+        similarity = 0.3 if len(self.queries) == 1 else 0.8
+        return FakeSearch("KB-007", similarity).results
+
+
+def test_a_weak_search_is_reworded_once():
+    fake, search = FakeLLM(), SecondTimeLucky()
+    services = Services(
+        llm=fake,
+        model="m",
+        judge=fake,
+        judge_model="j",
+        articles=search,
+        tickets=FakeSearch("t1"),
+        reranker=SimpleNamespace(rerank=lambda q, docs: [1.0] * len(docs)),
+        past_answers={"t1": "Thank you."},
+    )
+
+    result = run_ticket(build_graph(services), "Billing", "money gone two times")
+
+    assert search.queries[1] == "charged twice"
+    assert "rewrite" in result["path"]
+    assert result["outcome"] == "review"

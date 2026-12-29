@@ -14,6 +14,7 @@ from helpdesk.guardrails.input_checks import check_input
 from helpdesk.guardrails.output_checks import check_output
 from helpdesk.guardrails.pii import mask_pii
 from helpdesk.retrieval.evidence import find_evidence
+from helpdesk.retrieval.rewrite import rewrite_query
 from helpdesk.triage.classifier import classify
 from helpdesk.triage.risk_rules import assess_risk
 
@@ -33,6 +34,7 @@ class Services:
     reranker: object
     past_answers: dict[str, str]
     auto_send: bool = False
+    keywords: object = None  # keyword search over help articles
 
 
 def question_of(state: TicketState) -> str:
@@ -66,8 +68,23 @@ def build_graph(services: Services):
             return manual(state, "risk", f"risk: {', '.join(reasons)}")
         return passed(state, "risk")
 
+    def look_for(question):
+        return find_evidence(
+            question,
+            services.articles,
+            services.reranker,
+            keyword=services.keywords,
+        )
+
     def evidence(state):
-        found = find_evidence(question_of(state), services.articles, services.reranker)
+        found = look_for(question_of(state))
+        if not found.enough:  # one second chance, with other words
+            query = rewrite_query(
+                state["subject"], state["body"], services.llm, services.model
+            )
+            if query:
+                state = state | passed(state, "rewrite")
+                found = look_for(query)
         if not found.enough:
             return manual(state, "evidence", "no article is close enough")
         return passed(state, "evidence", article_ids=found.article_ids)

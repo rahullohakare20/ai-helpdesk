@@ -1,3 +1,4 @@
+import logging
 import sys
 import time
 
@@ -7,6 +8,8 @@ from google.genai import errors, types
 from pydantic import BaseModel
 
 from helpdesk.config import get_settings
+
+log = logging.getLogger(__name__)
 
 
 class LLMReply(BaseModel):
@@ -28,9 +31,9 @@ class GeminiLLM:
         self.client = client or genai.Client(
             api_key=get_settings().gemini_api_key.get_secret_value(),
             http_options=types.HttpOptions(
-                timeout=90_000,  # milliseconds: never wait forever
-                # tries 3 times when busy (429) or the server fails (5xx)
-                retry_options=types.HttpRetryOptions(attempts=3),
+                timeout=30_000,  # milliseconds: never wait forever
+                # one more try when busy, then the backup provider takes over
+                retry_options=types.HttpRetryOptions(attempts=2),
             ),
         )
 
@@ -125,6 +128,30 @@ class GroqLLM:
             output_tokens=usage.get("completion_tokens", 0),
             seconds=round(time.perf_counter() - started, 2),
         )
+
+
+class FallbackLLM:
+    """Try the first provider. If it fails, ask the backup, once."""
+
+    def __init__(self, primary, backup, backup_model: str):
+        self.primary, self.backup, self.backup_model = primary, backup, backup_model
+
+    def complete(
+        self,
+        prompt: str,
+        system: str,
+        model: str,
+        schema: type[BaseModel] | None = None,
+    ) -> LLMReply:
+        try:
+            return self.primary.complete(prompt, system, model, schema)
+        except LLMError as error:
+            log.warning("using backup %s: %s", self.backup_model, str(error)[:120])
+            return self.backup.complete(prompt, system, self.backup_model, schema)
+
+
+def with_backup(model: str, backup_model: str) -> FallbackLLM:
+    return FallbackLLM(llm_for(model), llm_for(backup_model), backup_model)
 
 
 def llm_for(model: str) -> GeminiLLM | GroqLLM:

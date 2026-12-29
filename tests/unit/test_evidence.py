@@ -47,3 +47,16 @@ def test_low_similarity_is_not_enough():
 
 def test_nothing_found_is_not_enough():
     assert not find_evidence("q", FakeSearch(), FakeReranker({})).enough
+
+
+def test_keyword_hits_join_the_candidates_but_do_not_open_the_gate():
+    meaning = FakeSearch(chunk("KB-1", "a"))
+    words = FakeSearch(chunk("KB-2", "b"))
+    reranker = FakeReranker({"a": 1.0, "b": 2.0})
+
+    found = find_evidence("q", meaning, reranker, keyword=words)
+    weak = FakeSearch(chunk("KB-1", "a"), similarity=0.3)
+    refused = find_evidence("q", weak, reranker, keyword=words)
+
+    assert found.article_ids == ["KB-2", "KB-1"]
+    assert not refused.enough

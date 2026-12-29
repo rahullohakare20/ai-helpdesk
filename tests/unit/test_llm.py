@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from helpdesk.adapters.llm import GeminiLLM, GroqLLM, LLMError
+from helpdesk.adapters.llm import FallbackLLM, GeminiLLM, GroqLLM, LLMError
 
 
 def fake_client(text: str | None) -> SimpleNamespace:
@@ -56,3 +56,19 @@ def test_groq_reply_is_read():
 def test_groq_failure_becomes_our_own_error():
     with pytest.raises(LLMError):
         groq_with(503, {}).complete("hi", "be brief", "m")
+
+
+def test_the_backup_takes_over_when_the_first_provider_fails():
+    body = {"choices": [{"message": {"content": "backup"}}], "usage": {}}
+    llm = FallbackLLM(groq_with(503, {}), groq_with(200, body), "small-model")
+
+    reply = llm.complete("hi", "be brief", "main-model")
+
+    assert (reply.text, reply.model) == ("backup", "small-model")
+
+
+def test_when_both_fail_the_caller_is_told():
+    llm = FallbackLLM(groq_with(503, {}), groq_with(503, {}), "small-model")
+
+    with pytest.raises(LLMError):
+        llm.complete("hi", "be brief", "main-model")
