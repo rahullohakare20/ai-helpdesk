@@ -21,6 +21,8 @@ PROMISE = re.compile(
     r"|\bguarantee[ds]?\b",
     re.IGNORECASE,
 )
+# the draft cannot know what the person sending it will do
+PERSONAL_PROMISE = re.compile(r"\bi( will|'ll)\b", re.IGNORECASE)
 TIME_LIMIT = re.compile(
     r"\b(\d+) (?:working |business )?(minute|hour|day|week|month)s?\b", re.IGNORECASE
 )
@@ -41,6 +43,8 @@ def rule_problems(reply: str, articles: dict[str, str]) -> list[str]:
         problems.append("claims an action that has not happened")
     if PROMISE.search(text):
         problems.append("makes a promise")
+    if PERSONAL_PROMISE.search(text):
+        problems.append("promises a personal action with 'I will'")
     if time_limits(text) - time_limits("\n".join(articles.values())):
         problems.append("states a time limit that no article gives")
     if mask_pii(text)[1]:

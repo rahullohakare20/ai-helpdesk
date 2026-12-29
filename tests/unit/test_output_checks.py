@@ -19,6 +19,7 @@ ARTICLES = {"KB-007": "Refunds are reviewed within 5 working days."}
         "Your refund has been processed.",
         "Our team is investigating.",
         "We will refund you.",
+        "I will have our billing team review your records.",
         "You will hear from us within 2 hours.",
         "Write to sam@example.com",
     ],
