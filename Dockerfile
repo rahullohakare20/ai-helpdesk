@@ -10,6 +10,7 @@ RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml
 
 # Code
 COPY src ./src
+COPY prompts ./prompts
 RUN pip install --no-cache-dir --no-deps .
 
 # Add app user

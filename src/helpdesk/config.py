@@ -14,10 +14,16 @@ class Settings(BaseSettings):
     environment: str = "local"
     gemini_api_key: SecretStr
     groq_api_key: SecretStr | None = None
+    auto_send: bool = False  # True lets safe questions go out without a person
+    review_api_key: SecretStr | None = None  # without it the API stays closed
+    database_url: SecretStr = SecretStr(
+        "postgresql://helpdesk:local-only@127.0.0.1:5433/helpdesk"
+    )
 
     triage_model: str = "gemini-3.1-flash-lite"
-    judge_model: str = "gemini-3.8-flash"
-    fallback_model: str = "openai/gpt-oss-20b"
+    judge_model: str = "openai/gpt-oss-120b"
+    fallback_model: str = "openai/gpt-oss-20b"  # backup writer
+    judge_fallback_model: str = "gemini-3.8-flash"  # backup judge
 
 
 @lru_cache
