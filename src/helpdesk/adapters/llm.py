@@ -1,6 +1,7 @@
 import logging
 import sys
 import time
+from contextvars import ContextVar
 
 import httpx
 from google import genai
@@ -20,6 +21,10 @@ class LLMReply(BaseModel):
     input_tokens: int
     output_tokens: int
     seconds: float
+
+
+# Backups used while handling the current ticket. None: nobody is watching.
+BACKUPS_USED: ContextVar[list[str] | None] = ContextVar("backups", default=None)
 
 
 class LLMError(RuntimeError):
@@ -147,6 +152,9 @@ class FallbackLLM:
             return self.primary.complete(prompt, system, model, schema)
         except LLMError as error:
             log.warning("using backup %s: %s", self.backup_model, str(error)[:120])
+            used = BACKUPS_USED.get()
+            if used is not None:
+                used.append(self.backup_model)
             return self.backup.complete(prompt, system, self.backup_model, schema)
 
 

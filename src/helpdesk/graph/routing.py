@@ -24,10 +24,14 @@ def team_for(draft: Draft, triage: Triage) -> str:
     return triage.queue
 
 
-def why_not_auto(draft: Draft, triage: Triage, auto_send: bool) -> str | None:
+def why_not_auto(
+    draft: Draft, triage: Triage, auto_send: bool, used_backup: bool = False
+) -> str | None:
     """None means every rule allows it. Otherwise, the first rule that says no."""
     if not auto_send:
         return "auto-send is switched off"
+    if used_backup:
+        return "a backup model was used"
     if draft.kind != "question":
         return "the reply gives an answer, not only a question"
     if triage.priority == "high":

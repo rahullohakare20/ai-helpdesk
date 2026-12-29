@@ -3,6 +3,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from helpdesk.api import routes_review, routes_tickets
+from helpdesk.api.dependencies import Repo
 from helpdesk.config import get_settings
 
 
@@ -13,10 +15,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 
 app = FastAPI(title="Helpdesk Copilot", lifespan=lifespan)
+app.include_router(routes_tickets.router)
+app.include_router(routes_review.router)
+
+
+@app.get("/ready")
+def ready(repo: Repo) -> dict[str, str]:
+    """Can we do real work? Unlike /health, this asks the database."""
+    repo.conn.execute("SELECT 1")
+    return {"status": "ready"}
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    """Is the process alive? This request does not touch the database.
-    Because, otherwise it will wake up neon and we will end up with free quota exhaustion.""" 
+    """Is the process alive? Deliberately does not touch the database."""
     return {"status": "ok"}

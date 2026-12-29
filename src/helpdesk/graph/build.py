@@ -6,6 +6,7 @@ from itertools import pairwise
 
 from langgraph.graph import END, START, StateGraph
 
+from helpdesk.adapters.llm import BACKUPS_USED
 from helpdesk.generation.drafter import draft_reply, load_article
 from helpdesk.graph.routing import team_for, why_not_auto
 from helpdesk.graph.state import TicketState
@@ -120,11 +121,14 @@ def build_graph(services: Services):
 
     def decide(state):
         written, labels = state["draft"], state["triage"]
-        reason = why_not_auto(written, labels, services.auto_send)
+        used_backup = bool(BACKUPS_USED.get())
+        reason = why_not_auto(written, labels, services.auto_send, used_backup)
         if reason is None and not only_asks_for_details(
             written.reply, services.judge, services.judge_model
         ):
             reason = "the reply does more than ask for details"
+        if reason is None and BACKUPS_USED.get():  # the last check used it
+            reason = "a backup model was used"
         return passed(
             state,
             "decide",
@@ -152,8 +156,11 @@ def build_graph(services: Services):
 
 def run_ticket(graph, subject: str, body: str) -> TicketState:
     """Never crashes on a ticket: any failure hands it to a person."""
+    token = BACKUPS_USED.set([])  # a fresh list for each ticket
     try:
         return graph.invoke({"subject": subject, "body": body, "path": []})
     except Exception as error:  # last line of defence, so deliberately broad
         log.exception("workflow failed")
         return {"outcome": "manual", "reason": f"error: {type(error).__name__}"}
+    finally:
+        BACKUPS_USED.reset(token)
