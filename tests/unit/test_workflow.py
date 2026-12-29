@@ -1,0 +1,94 @@
+from types import SimpleNamespace
+
+from helpdesk.domain.chunk import Chunk
+from helpdesk.graph.build import Services, build_graph, run_ticket
+
+ASK = "Please send your invoice number."
+
+
+class FakeLLM:
+    """Answers by the shape it is asked for."""
+
+    def __init__(self, priority="low", kind="question", only_asks=True):
+        self.answers = {
+            "Triage": '{"type": "Request", "queue": "General Inquiry", '
+            f'"priority": "{priority}"}}',
+            "Draft": f'{{"kind": "{kind}", "reply": "{ASK}", '
+            '"article_ids": ["KB-007"]}',
+            "Grounding": '{"supported": true, "unsupported_claims": []}',
+            "RequestOnly": f'{{"only_asks_for_details": {str(only_asks).lower()}}}',
+        }
+
+    def complete(self, schema, **kwargs):
+        return SimpleNamespace(text=self.answers[schema.__name__])
+
+
+class FakeSearch:
+    def __init__(self, parent_id: str, similarity: float = 0.8):
+        chunk = Chunk(
+            chunk_id="c", parent_id=parent_id, source="article", title="t", text="t"
+        )
+        self.results = [(similarity, chunk)]
+
+    def search(self, query, top_k):
+        return self.results
+
+
+def run(body="I was charged twice", auto=True, similarity=0.8, **llm):
+    fake = FakeLLM(**llm)
+    services = Services(
+        llm=fake,
+        model="m",
+        judge=fake,
+        judge_model="j",
+        articles=FakeSearch("KB-007", similarity),
+        tickets=FakeSearch("t1"),
+        reranker=SimpleNamespace(rerank=lambda q, docs: [1.0] * len(docs)),
+        past_answers={"t1": "Thank you."},
+        auto_send=auto,
+    )
+    return run_ticket(build_graph(services), "Billing", body)
+
+
+def test_a_safe_question_is_handled_automatically():
+    result = run()
+
+    assert result["outcome"] == "auto_sent"
+    assert result["team"] == "Billing and Payments"
+
+
+def test_switch_off_means_a_person_reviews():
+    assert run(auto=False)["outcome"] == "review"
+
+
+def test_high_priority_is_reviewed():
+    assert run(priority="high")["outcome"] == "review"
+
+
+def test_an_answer_is_reviewed():
+    assert run(kind="answer")["outcome"] == "review"
+
+
+def test_advice_inside_a_question_is_reviewed():
+    assert run(only_asks=False)["outcome"] == "review"
+
+
+def test_risky_ticket_stops_before_drafting():
+    result = run(body="Someone hacked our account")
+
+    assert result["outcome"] == "manual"
+    assert result["path"] == ["input", "triage", "risk"]
+
+
+def test_weak_evidence_goes_to_a_person():
+    assert run(similarity=0.3)["path"][-1] == "evidence"
+
+
+def test_personal_data_is_masked_inside_the_workflow():
+    assert run(body="charged twice, sam@example.com")["body"].endswith("[EMAIL]")
+
+
+def test_a_crash_hands_the_ticket_to_a_person():
+    result = run_ticket(build_graph(None), "s", "I was charged twice")
+
+    assert result["outcome"] == "manual"

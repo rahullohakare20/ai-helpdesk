@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     environment: str = "local"
     gemini_api_key: SecretStr
     groq_api_key: SecretStr | None = None
+    auto_send: bool = False  # True lets safe questions go out without a person
     database_url: SecretStr = SecretStr(
         "postgresql://helpdesk:local-only@127.0.0.1:5433/helpdesk"
     )

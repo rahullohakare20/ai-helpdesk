@@ -1,0 +1,142 @@
+"""The workflow: each box is a step, and the arrows decide where a ticket goes."""
+
+import logging
+from dataclasses import dataclass
+from itertools import pairwise
+
+from langgraph.graph import END, START, StateGraph
+
+from helpdesk.generation.drafter import draft_reply, load_article
+from helpdesk.graph.routing import team_for, why_not_auto
+from helpdesk.graph.state import TicketState
+from helpdesk.guardrails.auto_check import only_asks_for_details
+from helpdesk.guardrails.input_checks import check_input
+from helpdesk.guardrails.output_checks import check_output
+from helpdesk.guardrails.pii import mask_pii
+from helpdesk.retrieval.evidence import find_evidence
+from helpdesk.triage.classifier import classify
+from helpdesk.triage.risk_rules import assess_risk
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class Services:
+    """The outside things the steps need. Tests pass in fakes."""
+
+    llm: object  # writes
+    model: str
+    judge: object  # checks
+    judge_model: str
+    articles: object  # searches help articles
+    tickets: object  # searches past tickets
+    reranker: object
+    past_answers: dict[str, str]
+    auto_send: bool = False
+
+
+def question_of(state: TicketState) -> str:
+    return f"{state['subject']}\n{state['body']}".strip()
+
+
+def manual(state: TicketState, step: str, reason: str) -> dict:
+    return {"outcome": "manual", "reason": reason, "path": [*state["path"], step]}
+
+
+def passed(state: TicketState, step: str, **found) -> dict:
+    return {**found, "path": [*state["path"], step]}
+
+
+def build_graph(services: Services):
+    def input_check(state):
+        check = check_input(state["subject"], state["body"])
+        # from here on, only the masked text exists in the workflow
+        safe = {"subject": check.subject, "body": check.body}
+        if check.reasons:
+            return safe | manual(state, "input", f"input: {', '.join(check.reasons)}")
+        return passed(state, "input", **safe)
+
+    def triage(state):
+        labels = classify(state["subject"], state["body"], services.llm, services.model)
+        return passed(state, "triage", triage=labels)
+
+    def risk(state):
+        reasons = assess_risk(state["subject"], state["body"], state["triage"])
+        if reasons:
+            return manual(state, "risk", f"risk: {', '.join(reasons)}")
+        return passed(state, "risk")
+
+    def evidence(state):
+        found = find_evidence(question_of(state), services.articles, services.reranker)
+        if not found.enough:
+            return manual(state, "evidence", "no article is close enough")
+        return passed(state, "evidence", article_ids=found.article_ids)
+
+    def draft(state):
+        articles = {key: load_article(key) for key in state["article_ids"]}
+        similar = services.tickets.search(question_of(state), top_k=2)
+        replies = [
+            mask_pii(services.past_answers[chunk.parent_id])[0] for _, chunk in similar
+        ]
+
+        def check(candidate):
+            return check_output(
+                candidate,
+                articles,
+                question_of(state),
+                services.judge,
+                services.judge_model,
+            )
+
+        written = draft_reply(
+            state["subject"],
+            state["body"],
+            articles,
+            replies,
+            services.llm,
+            services.model,
+            check,
+        )
+        if written is None:
+            return manual(state, "draft", "no draft passed the checks")
+        return passed(state, "draft", draft=written)
+
+    def decide(state):
+        written, labels = state["draft"], state["triage"]
+        reason = why_not_auto(written, labels, services.auto_send)
+        if reason is None and not only_asks_for_details(
+            written.reply, services.judge, services.judge_model
+        ):
+            reason = "the reply does more than ask for details"
+        return passed(
+            state,
+            "decide",
+            outcome="review" if reason else "auto_sent",
+            reason=reason or "every auto-send rule passed",
+            team=team_for(written, labels),
+        )
+
+    def next_or_stop(next_step):
+        return lambda state: END if state.get("outcome") else next_step
+
+    steps = [input_check, triage, risk, evidence, draft, decide]
+    graph = StateGraph(TicketState)
+    for step in steps:
+        graph.add_node(f"{step.__name__}_step", step)
+    graph.add_edge(START, "input_check_step")
+    for step, following in pairwise(steps):
+        target = f"{following.__name__}_step"
+        graph.add_conditional_edges(
+            f"{step.__name__}_step", next_or_stop(target), [target, END]
+        )
+    graph.add_edge("decide_step", END)
+    return graph.compile()
+
+
+def run_ticket(graph, subject: str, body: str) -> TicketState:
+    """Never crashes on a ticket: any failure hands it to a person."""
+    try:
+        return graph.invoke({"subject": subject, "body": body, "path": []})
+    except Exception as error:  # last line of defence, so deliberately broad
+        log.exception("workflow failed")
+        return {"outcome": "manual", "reason": f"error: {type(error).__name__}"}

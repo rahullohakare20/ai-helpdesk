@@ -6,3 +6,9 @@ class Grounding(BaseModel):
 
     supported: bool
     unsupported_claims: list[str]
+
+
+class RequestOnly(BaseModel):
+    """The judge's opinion: does the reply do nothing except ask for details?"""
+
+    only_asks_for_details: bool
