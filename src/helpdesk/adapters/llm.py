@@ -27,6 +27,17 @@ class LLMReply(BaseModel):
 BACKUPS_USED: ContextVar[list[str] | None] = ContextVar("backups", default=None)
 
 
+# Every reply for the current ticket, so we can count tokens. None: not counting.
+USAGE: ContextVar[list | None] = ContextVar("usage", default=None)
+
+
+def record(reply):
+    calls = USAGE.get()
+    if calls is not None:
+        calls.append(reply)
+    return reply
+
+
 class LLMError(RuntimeError):
     """The provider failed. Callers hand the ticket to a person."""
 
@@ -149,13 +160,15 @@ class FallbackLLM:
         schema: type[BaseModel] | None = None,
     ) -> LLMReply:
         try:
-            return self.primary.complete(prompt, system, model, schema)
+            return record(self.primary.complete(prompt, system, model, schema))
         except LLMError as error:
             log.warning("using backup %s: %s", self.backup_model, str(error)[:120])
             used = BACKUPS_USED.get()
             if used is not None:
                 used.append(self.backup_model)
-            return self.backup.complete(prompt, system, self.backup_model, schema)
+            return record(
+                self.backup.complete(prompt, system, self.backup_model, schema)
+            )
 
 
 def with_backup(model: str, backup_model: str) -> FallbackLLM:
