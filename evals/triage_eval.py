@@ -2,12 +2,15 @@ import argparse
 import random
 import time
 
+from fastembed import TextEmbedding
 from sklearn.metrics import accuracy_score, f1_score
 
 from helpdesk.adapters.llm import GeminiLLM
 from helpdesk.config import get_settings
+from helpdesk.ingestion.chunk import chunk_ticket
 from helpdesk.ingestion.load import load_tickets
 from helpdesk.ingestion.split import DATA, split_tickets
+from helpdesk.retrieval.semantic import MODEL_NAME, SemanticSearch
 from helpdesk.triage.baseline import majority, word_counts
 from helpdesk.triage.classifier import classify
 
@@ -23,6 +26,9 @@ def main() -> None:
     parser.add_argument("--set", default="knowledge", choices=["knowledge", "test"])
     parser.add_argument("--limit", type=int, default=20)
     parser.add_argument("--delay", type=float, default=5, help="seconds per call")
+    parser.add_argument(
+        "--examples", action="store_true", help="show the model similar tickets"
+    )
     args = parser.parse_args()
 
     tickets = load_tickets(DATA)
@@ -38,9 +44,16 @@ def main() -> None:
     ]
 
     llm, model = GeminiLLM(), get_settings().triage_model
+    search, queues = None, {t.ticket_id: t.queue for t in train}
+    if args.examples:  # built from training tickets, so never the scored one
+        search = SemanticSearch(
+            [chunk_ticket(t) for t in train], TextEmbedding(MODEL_NAME)
+        )
     answers = []
     for number, ticket in enumerate(sample, start=1):
-        answers.append(classify(ticket.subject, ticket.body, llm, model))
+        similar = search.search(text_of(ticket), top_k=3) if search else []
+        examples = [(c.text, queues[c.parent_id]) for _, c in similar]
+        answers.append(classify(ticket.subject, ticket.body, llm, model, examples))
         print(f"{number}/{len(sample)}", end="\r", flush=True)
         time.sleep(args.delay)  # stay under the free-tier rate limit
 

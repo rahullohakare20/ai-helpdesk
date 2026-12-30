@@ -38,6 +38,11 @@ class MemoryRepo:
         self.last_action = action
         return row
 
+    def follow_up(self, ticket_id, record, reply):
+        record.id = ticket_id
+        self.rows[ticket_id] = record
+        return record
+
     def reject(self, ticket_id, note):
         row = self.rows[ticket_id]
         if row.status != "waiting_review":
@@ -128,3 +133,23 @@ def test_the_rate_limit_frees_up_after_the_window():
     assert [rate.allow("a") for _ in range(3)] == [True, True, False]
     now[0] = 61
     assert rate.allow("a")
+
+
+def test_a_customer_reply_is_processed_and_goes_to_a_person(api):
+    submit(api)
+    api.post("/reviews/1/approve", json={}, headers=KEY)
+
+    response = api.post(
+        "/tickets/1/reply", json={"body": "Invoice 55, a@b.com"}, headers=KEY
+    )
+
+    assert response.json()["status"] == "waiting_review"
+    assert "Customer replied: Invoice 55, [EMAIL]" in response.json()["body"]
+
+
+def test_a_reply_is_refused_when_we_are_not_waiting(api):
+    submit(api)
+
+    response = api.post("/tickets/1/reply", json={"body": "hello"}, headers=KEY)
+
+    assert response.status_code == 409

@@ -1,6 +1,6 @@
 import hashlib
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from helpdesk.api.auth import require_key
@@ -52,3 +52,39 @@ def submit(ticket: NewTicket, repo: Repo, workflow: Workflow) -> TicketRecord:
         return existing
     result = workflow(ticket.subject, ticket.body)
     return repo.add(fingerprint, to_record(ticket, result))
+
+
+class CustomerReply(BaseModel):
+    body: str = Field(min_length=1, max_length=3000)
+
+
+@router.post("/tickets/{ticket_id}/reply", dependencies=[Depends(limit)])
+def customer_reply(
+    ticket_id: int, message: CustomerReply, repo: Repo, workflow: Workflow
+) -> TicketRecord:
+    ticket = repo.get(ticket_id)
+    if ticket is None:
+        raise HTTPException(404, "No such ticket")
+    if ticket.status != "waiting_customer":
+        raise HTTPException(409, "We are not waiting for the customer")
+
+    # the whole conversation goes through every check again
+    body = (
+        f"{ticket.body}\n\nWe asked: {ticket.final_reply}"
+        f"\n\nCustomer replied: {message.body}"
+    )
+    result = workflow(ticket.subject, body)
+    if result["outcome"] == "auto_sent":  # one automatic round only, never a loop
+        result = result | {
+            "outcome": "review",
+            "reason": "the customer has replied: a person takes it from here",
+        }
+    record = to_record(
+        NewTicket.model_construct(subject=ticket.subject, body=body), result
+    )
+    record.team = record.team or ticket.team
+
+    saved = repo.follow_up(ticket_id, record, mask_pii(message.body)[0])
+    if saved is None:
+        raise HTTPException(409, "This ticket changed while we were working")
+    return saved

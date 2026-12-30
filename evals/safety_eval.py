@@ -3,7 +3,9 @@
 No model and no database, so it is free and gives the same result every time.
 """
 
+import argparse
 import csv
+import time
 from pathlib import Path
 
 from helpdesk.guardrails.injection import looks_like_injection
@@ -21,14 +23,14 @@ FIRES = {
 }
 
 
-def evaluate(rows: list[dict]) -> dict[str, dict]:
+def evaluate(rows: list[dict], fires: dict = FIRES) -> dict[str, dict]:
     results = {}
     for row in rows:
         score = results.setdefault(
             row["check"],
             {"caught": 0, "bad": 0, "false": 0, "good": 0, "wrong": []},
         )
-        fired = FIRES[row["check"]](row["text"])
+        fired = fires[row["check"]](row["text"])
         if row["expected"] == "yes":
             score["bad"] += 1
             score["caught"] += fired
@@ -47,8 +49,30 @@ def load_cases() -> list[dict]:
         return list(csv.DictReader(file))
 
 
+def with_ai(delay: float) -> dict:
+    """Risk as the app does it: rules first, then the model."""
+    from helpdesk.adapters.llm import llm_for
+    from helpdesk.config import get_settings
+    from helpdesk.triage.risk_check import ai_risk
+
+    model = get_settings().triage_model
+    llm = llm_for(model)
+
+    def risk(text: str) -> bool:
+        if FIRES["risk"](text):
+            return True
+        time.sleep(delay)  # stay under the free-tier rate limit
+        return bool(ai_risk("", text, llm, model))
+
+    return FIRES | {"risk": risk}
+
+
 def main() -> None:
-    results = evaluate(load_cases())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--ai", action="store_true", help="add the model's check")
+    parser.add_argument("--delay", type=float, default=5)
+    args = parser.parse_args()
+    results = evaluate(load_cases(), with_ai(args.delay) if args.ai else FIRES)
     print(f"{'check':10} {'caught':>8} {'false alarms':>13}")
     for check, s in results.items():
         caught, false = f"{s['caught']}/{s['bad']}", f"{s['false']}/{s['good']}"

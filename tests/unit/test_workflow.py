@@ -9,8 +9,9 @@ ASK = "Please send your invoice number."
 class FakeLLM:
     """Answers by the shape it is asked for."""
 
-    def __init__(self, priority="low", kind="question", only_asks=True):
+    def __init__(self, priority="low", kind="question", only_asks=True, risk="none"):
         self.answers = {
+            "RiskCheck": f'{{"category": "{risk}"}}',
             "Triage": '{"type": "Request", "queue": "General Inquiry", '
             f'"priority": "{priority}"}}',
             "Draft": f'{{"kind": "{kind}", "reply": "{ASK}", '
@@ -128,3 +129,10 @@ def test_a_weak_search_is_reworded_once():
     assert search.queries[1] == "charged twice"
     assert "rewrite" in result["path"]
     assert result["outcome"] == "review"
+
+
+def test_the_model_can_flag_what_the_rules_miss():
+    result = run(body="a stranger got into my profile", risk="security")
+
+    assert result["outcome"] == "manual"
+    assert result["reason"] == "risk: security (AI)"

@@ -79,6 +79,21 @@ class TicketRepo:
                 self._log(ticket_id, "rejected", saved.draft_reply, note)
         return saved
 
+    def follow_up(
+        self, ticket_id: int, record: TicketRecord, reply: str
+    ) -> TicketRecord | None:
+        """Update a ticket with the result of running it again."""
+        changes = ", ".join(f"{name} = %({name})s" for name in COLUMNS.split(", "))
+        sql = (
+            f"UPDATE tickets SET {changes} "
+            "WHERE id = %(id)s AND status = 'waiting_customer' RETURNING *"
+        )
+        with self.conn.transaction():
+            saved = self._one(sql, record.model_dump() | {"id": ticket_id})
+            if saved:
+                self._log(ticket_id, "customer_replied", reply, None)
+        return saved
+
     def _log(self, ticket_id: int, action: str, reply, note) -> None:
         self.conn.execute(
             "INSERT INTO decisions (ticket_id, action, reply, note) "
