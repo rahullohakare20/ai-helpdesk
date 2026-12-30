@@ -62,7 +62,9 @@ def build_graph(services: Services):
         return passed(state, "input", **safe)
 
     def triage(state):
-        similar = services.tickets.search(question_of(state), top_k=3)
+        similar = []
+        if services.past_queues:  # off by default, see config.triage_examples
+            similar = services.tickets.search(question_of(state), top_k=3)
         examples = [
             (mask_pii(chunk.text)[0], services.past_queues[chunk.parent_id])
             for _, chunk in similar

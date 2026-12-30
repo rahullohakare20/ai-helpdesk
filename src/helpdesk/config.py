@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr
     groq_api_key: SecretStr | None = None
     auto_send: bool = False  # True lets safe questions go out without a person
+    triage_examples: bool = False  # measured: no gain on 20 test tickets
     review_api_key: SecretStr | None = None  # without it the API stays closed
     database_url: SecretStr = SecretStr(
         "postgresql://helpdesk:local-only@127.0.0.1:5433/helpdesk"

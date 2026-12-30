@@ -42,5 +42,5 @@ def real_services(conn) -> Services:
         past_answers=answers,
         auto_send=settings.auto_send,
         keywords=TextSearch(conn, "article"),
-        past_queues=load_queues(),
+        past_queues=load_queues() if settings.triage_examples else {},
     )
