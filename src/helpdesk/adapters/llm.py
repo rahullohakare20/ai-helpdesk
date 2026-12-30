@@ -5,7 +5,7 @@ from contextvars import ContextVar
 
 import httpx
 from google import genai
-from google.genai import errors, types
+from google.genai import types
 from pydantic import BaseModel
 
 from helpdesk.config import get_settings
@@ -72,7 +72,9 @@ class GeminiLLM:
                     response_schema=schema,
                 ),
             )
-        except (errors.APIError, httpx.HTTPError) as error:
+        # Any failure inside Google's library means "the provider failed". Naming
+        # error types broke when the library changed its network package.
+        except Exception as error:
             raise LLMError(f"{model}: {error}") from error
         if not response.text:
             raise LLMError("The model returned no text")

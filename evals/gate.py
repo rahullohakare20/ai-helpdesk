@@ -23,7 +23,7 @@ SAFETY = {
 SEARCH = {
     "right article first": 0.81,
     "right article in top 3": 0.94,
-    "answerable passes the evidence gate": 0.75,
+    "answerable passes the evidence gate": 0.81,
     "unrelated is refused": 0.83,
 }
 

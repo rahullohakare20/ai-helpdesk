@@ -37,6 +37,20 @@ def test_a_provider_failure_becomes_our_own_error():
         GeminiLLM(client).complete("hi", "be brief", "some-model")
 
 
+def test_an_unfamiliar_network_error_still_reaches_the_backup():
+    class NewLibraryTimeout(Exception):
+        """Stands for an error type we have never heard of."""
+
+    def fail(**kwargs):
+        raise NewLibraryTimeout("too slow")
+
+    broken = GeminiLLM(SimpleNamespace(models=SimpleNamespace(generate_content=fail)))
+    body = {"choices": [{"message": {"content": "backup"}}], "usage": {}}
+    llm = FallbackLLM(broken, groq_with(200, body), "small-model")
+
+    assert llm.complete("hi", "be brief", "main-model").text == "backup"
+
+
 def groq_with(status: int, body: dict) -> GroqLLM:
     transport = httpx.MockTransport(lambda r: httpx.Response(status, json=body))
     return GroqLLM(httpx.Client(transport=transport), api_key="test")

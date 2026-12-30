@@ -1,7 +1,9 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from helpdesk.api import routes_review, routes_tickets
 from helpdesk.api.dependencies import Repo
@@ -30,3 +32,10 @@ def ready(repo: Repo) -> dict[str, str]:
 def health() -> dict[str, str]:
     """Is the process alive? Deliberately does not touch the database."""
     return {"status": "ok"}
+
+
+# The review screen, once built (npm run build). Mounted last, so it can never
+# hide an API route. The files are public; every API call still needs the key.
+WEB = Path("web/dist")
+if WEB.is_dir():
+    app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
