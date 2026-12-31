@@ -9,6 +9,31 @@ services:
       - "127.0.0.1:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "helpdesk"]
+      interval: 5s
+      retries: 10
+
+  # The whole system in containers:  docker compose --profile app up -d --build
+  # "docker compose up -d db" still starts only the database.
+  app: &app
+    profiles: [app]
+    build: .
+    image: helpdesk:local
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://helpdesk:local-only@db:5432/helpdesk
+      PROCESSING: worker
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    ports: []
+    command: ["python", "-m", "helpdesk.worker"]
 
 volumes:
   pgdata:

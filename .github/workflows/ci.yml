@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, main]
   pull_request:
     branches: [main]
 
@@ -57,6 +57,52 @@ jobs:
   docker:
     needs: quality
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # to publish the image
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: helpdesk
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: helpdesk
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U helpdesk"
+          --health-interval 5s
+          --health-retries 10
+    env:
+      # nothing here calls a model, so the key is a placeholder
+      RUN_ARGS: >-
+        --network host
+        -e DATABASE_URL=postgresql://helpdesk:ci-only@localhost:5432/helpdesk
+        -e GEMINI_API_KEY=not-used
     steps:
       - uses: actions/checkout@v7
       - run: docker build -t helpdesk:ci .
+      - name: The image can load its models and fill a database
+        run: |
+          docker run --rm $RUN_ARGS helpdesk:ci python -c "from helpdesk.graph.services import load_models; load_models()"
+          docker run --rm $RUN_ARGS helpdesk:ci python -m helpdesk.ingestion.index
+      - name: The app starts and answers
+        run: |
+          docker run -d --name app $RUN_ARGS helpdesk:ci
+          for attempt in $(seq 30); do
+            curl -fs localhost:8000/ready && break
+            sleep 2
+          done
+          curl -fsS localhost:8000/ready
+          curl -fsS localhost:8000/ | grep -q "Helpdesk Copilot"
+      - name: App log if something failed
+        if: failure()
+        run: docker logs app || true
+      - name: Publish the image (main branch only)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for tag in latest "${{ github.sha }}"; do
+            docker tag helpdesk:ci "ghcr.io/${{ github.repository }}:$tag"
+            docker push "ghcr.io/${{ github.repository }}:$tag"
+          done

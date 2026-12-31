@@ -22,9 +22,20 @@ COPY prompts ./prompts
 RUN pip install --no-cache-dir --no-deps .
 COPY --from=web /web/dist ./web/dist
 
-# Add app user
-RUN useradd --create-home appuser
+# Never run as root. The app user owns only the model folder.
+RUN useradd --create-home appuser && mkdir models && chown appuser models
 USER appuser
+
+# Download the search models while building, so a new container starts quickly
+# and does not depend on another website being up
+ENV FASTEMBED_CACHE_PATH=/app/models
+RUN python -c "from fastembed import TextEmbedding; from helpdesk.retrieval.semantic import MODEL_NAME; from helpdesk.retrieval.rerank import load_reranker; TextEmbedding(MODEL_NAME); load_reranker()"
+ENV HF_HUB_OFFLINE=1
+
+# Files the app reads while running (help articles change more often than code)
+COPY migrations ./migrations
+COPY knowledge ./knowledge
+COPY data ./data
 
 EXPOSE 8000
 CMD ["uvicorn", "helpdesk.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
