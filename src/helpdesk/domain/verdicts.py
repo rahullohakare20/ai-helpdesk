@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -16,3 +18,7 @@ class RequestOnly(BaseModel):
 
 class Rewrite(BaseModel):
     query: str
+
+
+class RiskCheck(BaseModel):
+    category: Literal["none", "security", "legal", "outage"]

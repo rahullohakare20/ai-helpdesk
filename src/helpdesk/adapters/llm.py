@@ -5,9 +5,10 @@ from contextvars import ContextVar
 
 import httpx
 from google import genai
-from google.genai import errors, types
+from google.genai import types
 from pydantic import BaseModel
 
+from helpdesk.adapters.tracing import name_model, traced
 from helpdesk.config import get_settings
 
 log = logging.getLogger(__name__)
@@ -27,6 +28,17 @@ class LLMReply(BaseModel):
 BACKUPS_USED: ContextVar[list[str] | None] = ContextVar("backups", default=None)
 
 
+# Every reply for the current ticket, so we can count tokens. None: not counting.
+USAGE: ContextVar[list | None] = ContextVar("usage", default=None)
+
+
+def record(reply):
+    calls = USAGE.get()
+    if calls is not None:
+        calls.append(reply)
+    return reply
+
+
 class LLMError(RuntimeError):
     """The provider failed. Callers hand the ticket to a person."""
 
@@ -42,6 +54,7 @@ class GeminiLLM:
             ),
         )
 
+    @traced("gemini")
     def complete(
         self,
         prompt: str,
@@ -50,6 +63,7 @@ class GeminiLLM:
         schema: type[BaseModel] | None = None,
     ) -> LLMReply:
         """With a schema, the model must answer as JSON of that shape."""
+        name_model("google_genai", model)
         started = time.perf_counter()
         try:
             response = self.client.models.generate_content(
@@ -61,7 +75,9 @@ class GeminiLLM:
                     response_schema=schema,
                 ),
             )
-        except (errors.APIError, httpx.HTTPError) as error:
+        # Any failure inside Google's library means "the provider failed". Naming
+        # error types broke when the library changed its network package.
+        except Exception as error:
             raise LLMError(f"{model}: {error}") from error
         if not response.text:
             raise LLMError("The model returned no text")
@@ -90,6 +106,7 @@ class GroqLLM:
         self.api_key = api_key
         self.client = client or httpx.Client(timeout=30)
 
+    @traced("groq")
     def complete(
         self,
         prompt: str,
@@ -97,6 +114,7 @@ class GroqLLM:
         model: str,
         schema: type[BaseModel] | None = None,
     ) -> LLMReply:
+        name_model("groq", model)
         if not self.api_key:
             raise LLMError("GROQ_API_KEY is not set")
         request = {
@@ -149,13 +167,15 @@ class FallbackLLM:
         schema: type[BaseModel] | None = None,
     ) -> LLMReply:
         try:
-            return self.primary.complete(prompt, system, model, schema)
+            return record(self.primary.complete(prompt, system, model, schema))
         except LLMError as error:
             log.warning("using backup %s: %s", self.backup_model, str(error)[:120])
             used = BACKUPS_USED.get()
             if used is not None:
                 used.append(self.backup_model)
-            return self.backup.complete(prompt, system, self.backup_model, schema)
+            return record(
+                self.backup.complete(prompt, system, self.backup_model, schema)
+            )
 
 
 def with_backup(model: str, backup_model: str) -> FallbackLLM:

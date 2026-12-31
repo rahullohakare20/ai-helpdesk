@@ -67,3 +67,14 @@ def reject(ticket_id: int, rejection: Rejection, repo: Repo) -> TicketRecord:
     if saved is None:
         raise HTTPException(409, "There is no draft waiting for review")
     return saved
+
+
+@router.post("/{ticket_id}/close")
+def close_without_reply(
+    ticket_id: int, rejection: Rejection, repo: Repo
+) -> TicketRecord:
+    found(repo, ticket_id)
+    saved = repo.dismiss(ticket_id, rejection.note)
+    if saved is None:
+        raise HTTPException(409, "This ticket is not waiting for a person")
+    return saved

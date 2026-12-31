@@ -13,12 +13,27 @@ def wrap_ticket(subject: str, body: str) -> str:
     return f"<ticket>\n{text}\n</ticket>"
 
 
-def classify(subject: str, body: str, llm, model: str) -> Triage | None:
+def with_examples(ticket: str, examples: list[tuple[str, str]]) -> str:
+    """Put similar past tickets and their queues before the ticket to label."""
+    blocks = []
+    for text, queue in examples:
+        safe = text.replace("<", "&lt;")
+        blocks.append(f'<example queue="{queue}">\n{safe}\n</example>')
+    return "\n\n".join([*blocks, ticket])
+
+
+def classify(
+    subject: str,
+    body: str,
+    llm,
+    model: str,
+    examples: list[tuple[str, str]] | None = None,
+) -> Triage | None:
     """Label a ticket. None means: no valid answer, so a person must label it."""
     system = PROMPT.read_text(encoding="utf-8")
     for _ in range(2):  # one retry, never an endless loop
         reply = llm.complete(
-            prompt=wrap_ticket(subject, body),
+            prompt=with_examples(wrap_ticket(subject, body), examples or []),
             system=system,
             model=model,
             schema=Triage,

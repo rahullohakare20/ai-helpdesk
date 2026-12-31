@@ -1,8 +1,12 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from langchain_core.tracers.langchain import wait_for_all_tracers
 
+from helpdesk.adapters.tracing import setup_tracing
 from helpdesk.api import routes_review, routes_tickets
 from helpdesk.api.dependencies import Repo
 from helpdesk.config import get_settings
@@ -11,7 +15,10 @@ from helpdesk.config import get_settings
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     get_settings()  # fail at startup, not on the first customer request
+    tracing = setup_tracing()
     yield
+    if tracing:
+        wait_for_all_tracers()  # send what is left before the process stops
 
 
 app = FastAPI(title="Helpdesk Copilot", lifespan=lifespan)
@@ -30,3 +37,10 @@ def ready(repo: Repo) -> dict[str, str]:
 def health() -> dict[str, str]:
     """Is the process alive? Deliberately does not touch the database."""
     return {"status": "ok"}
+
+
+# The review screen, once built (npm run build). Mounted last, so it can never
+# hide an API route. The files are public; every API call still needs the key.
+WEB = Path("web/dist")
+if WEB.is_dir():
+    app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

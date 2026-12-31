@@ -1,7 +1,7 @@
 """The workflow: each box is a step, and the arrows decide where a ticket goes."""
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
 
 from langgraph.graph import END, START, StateGraph
@@ -17,6 +17,7 @@ from helpdesk.guardrails.pii import mask_pii
 from helpdesk.retrieval.evidence import find_evidence
 from helpdesk.retrieval.rewrite import rewrite_query
 from helpdesk.triage.classifier import classify
+from helpdesk.triage.risk_check import ai_risk
 from helpdesk.triage.risk_rules import assess_risk
 
 log = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ class Services:
     past_answers: dict[str, str]
     auto_send: bool = False
     keywords: object = None  # keyword search over help articles
+    past_queues: dict[str, str] = field(default_factory=dict)
 
 
 def question_of(state: TicketState) -> str:
@@ -60,11 +62,24 @@ def build_graph(services: Services):
         return passed(state, "input", **safe)
 
     def triage(state):
-        labels = classify(state["subject"], state["body"], services.llm, services.model)
+        similar = []
+        if services.past_queues:  # off by default, see config.triage_examples
+            similar = services.tickets.search(question_of(state), top_k=3)
+        examples = [
+            (mask_pii(chunk.text)[0], services.past_queues[chunk.parent_id])
+            for _, chunk in similar
+            if chunk.parent_id in services.past_queues
+        ]
+        labels = classify(
+            state["subject"], state["body"], services.llm, services.model, examples
+        )
         return passed(state, "triage", triage=labels)
 
     def risk(state):
-        reasons = assess_risk(state["subject"], state["body"], state["triage"])
+        subject, body = state["subject"], state["body"]
+        reasons = assess_risk(subject, body, state["triage"])
+        if not reasons:  # rules first: free and certain. Then ask the model.
+            reasons = ai_risk(subject, body, services.llm, services.model)
         if reasons:
             return manual(state, "risk", f"risk: {', '.join(reasons)}")
         return passed(state, "risk")
@@ -158,7 +173,13 @@ def run_ticket(graph, subject: str, body: str) -> TicketState:
     """Never crashes on a ticket: any failure hands it to a person."""
     token = BACKUPS_USED.set([])  # a fresh list for each ticket
     try:
-        return graph.invoke({"subject": subject, "body": body, "path": []})
+        # masked before anything, because the trace records what goes in
+        start = {
+            "subject": mask_pii(subject)[0],
+            "body": mask_pii(body)[0],
+            "path": [],
+        }
+        return graph.invoke(start, config={"run_name": "ticket"})
     except Exception as error:  # last line of defence, so deliberately broad
         log.exception("workflow failed")
         return {"outcome": "manual", "reason": f"error: {type(error).__name__}"}
