@@ -81,7 +81,8 @@ jobs:
         -e GEMINI_API_KEY=not-used
     steps:
       - uses: actions/checkout@v7
-      - run: docker build -t helpdesk:ci .
+      # one plain image: the registry refuses the extra build records on a new package
+      - run: docker build --provenance=false --sbom=false -t helpdesk:ci .
       - name: The image can load its models and fill a database
         run: |
           docker run --rm $RUN_ARGS helpdesk:ci python -c "from helpdesk.graph.services import load_models; load_models()"

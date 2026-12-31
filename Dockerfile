@@ -8,6 +8,9 @@ RUN npm run build
 
 FROM python:3.13-slim
 
+# Links the published package to this repository, which lets CI push it
+LABEL org.opencontainers.image.source="https://github.com/rahullohakare20/ai-helpdesk"
+
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 
