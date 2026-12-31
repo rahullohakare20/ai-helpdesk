@@ -1,4 +1,18 @@
-export type Status = "waiting_review" | "needs_reply" | "waiting_customer" | "replied";
+export type Status =
+  | "received"
+  | "processing"
+  | "waiting_review"
+  | "needs_reply"
+  | "waiting_customer"
+  | "replied"
+  | "closed";
+
+export type Decision = {
+  action: string;
+  reply: string | null;
+  note: string | null;
+  created_at: string | null;
+};
 
 export type Ticket = {
   id: number;
@@ -29,10 +43,13 @@ export const TEAMS = [
 ];
 
 export const STATUS_TEXT: Record<Status, string> = {
+  received: "Waiting for the AI",
+  processing: "AI is working",
   waiting_review: "Check the draft",
   needs_reply: "Write a reply",
   waiting_customer: "Waiting for customer",
   replied: "Replied",
+  closed: "Closed without reply",
 };
 
 export class ApiError extends Error {
@@ -65,6 +82,10 @@ export function createApi(key: string) {
 
   return {
     queue: () => call<Ticket[]>("/reviews"),
+    all: () => call<Ticket[]>("/tickets"),
+    get: (id: number) => call<Ticket>(`/tickets/${id}`),
+    history: (id: number) => call<Decision[]>(`/tickets/${id}/history`),
+    close: (id: number, note: string) => call<Ticket>(`/reviews/${id}/close`, { note }),
     approve: (id: number, reply: string, team: string) =>
       call<Ticket>(`/reviews/${id}/approve`, { reply, team: team || null }),
     reject: (id: number, note: string) => call<Ticket>(`/reviews/${id}/reject`, { note }),

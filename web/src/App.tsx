@@ -1,4 +1,5 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useCallback, useMemo, useState, type FormEvent } from "react";
+import AllTickets from "./AllTickets";
 import { createApi } from "./api";
 import Reviews from "./Reviews";
 import TryIt from "./TryIt";
@@ -8,7 +9,9 @@ const SAVED = "helpdesk-key";
 
 export default function App() {
   const [key, setKey] = useState(() => sessionStorage.getItem(SAVED) ?? "");
-  const [tab, setTab] = useState<"reviews" | "try">("reviews");
+  const [tab, setTab] = useState<"reviews" | "all" | "try">("reviews");
+  // kept here, so the customer view survives a visit to another tab
+  const [tryId, setTryId] = useState<number | null>(null);
   const [refused, setRefused] = useState("");
   const api = useMemo(() => createApi(key), [key]);
 
@@ -20,11 +23,12 @@ export default function App() {
     setKey(typed);
   }
 
-  function signOut(message = "") {
+  const signOut = useCallback((message = "") => {
     sessionStorage.removeItem(SAVED);
     setRefused(message);
     setKey("");
-  }
+    setTryId(null);
+  }, []);
 
   if (!key) {
     return (
@@ -48,16 +52,19 @@ export default function App() {
           <button className={tab === "reviews" ? "on" : ""} onClick={() => setTab("reviews")}>
             Review queue
           </button>
+          <button className={tab === "all" ? "on" : ""} onClick={() => setTab("all")}>
+            All tickets
+          </button>
           <button className={tab === "try" ? "on" : ""} onClick={() => setTab("try")}>
             Try a ticket
           </button>
           <button onClick={() => signOut()}>Sign out</button>
         </nav>
       </header>
-      {tab === "reviews" ? (
-        <Reviews api={api} onRefused={signOut} />
-      ) : (
-        <TryIt api={api} onRefused={signOut} />
+      {tab === "reviews" && <Reviews api={api} onRefused={signOut} />}
+      {tab === "all" && <AllTickets api={api} onRefused={signOut} />}
+      {tab === "try" && (
+        <TryIt api={api} onRefused={signOut} ticketId={tryId} onTicket={setTryId} />
       )}
     </>
   );

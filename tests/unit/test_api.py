@@ -7,7 +7,8 @@ from helpdesk.api.main import app
 from helpdesk.api.routes_tickets import limit
 from helpdesk.config import get_settings
 from helpdesk.domain.draft import Draft
-from helpdesk.domain.record import OPEN
+from helpdesk.domain.record import OPEN, Decision
+from helpdesk.worker import process_one
 
 KEY = {"X-API-Key": "test-key"}
 
@@ -16,7 +17,7 @@ class MemoryRepo:
     """Behaves like the database, in a dictionary."""
 
     def __init__(self):
-        self.rows, self.fingerprints = {}, {}
+        self.rows, self.fingerprints, self.log = {}, {}, []
 
     def find(self, fingerprint):
         return self.fingerprints.get(fingerprint)
@@ -38,7 +39,37 @@ class MemoryRepo:
         self.last_action = action
         return row
 
+    def recent(self):
+        return list(reversed(self.rows.values()))
+
+    def history(self, ticket_id):
+        return [d for i, d in self.log if i == ticket_id]
+
+    def claim(self):
+        for row in self.rows.values():
+            if row.status == "received":
+                row.status, row.attempts = "processing", row.attempts + 1
+                return row
+        return None
+
+    def finish(self, ticket_id, record):
+        record.id = ticket_id
+        self.rows[ticket_id] = record
+        return record
+
+    def has_customer_reply(self, ticket_id):
+        return any(d.action == "customer_replied" for d in self.history(ticket_id))
+
+    def dismiss(self, ticket_id, note):
+        row = self.rows[ticket_id]
+        if row.status not in OPEN:
+            return None
+        row.status = "closed"
+        self.log.append((ticket_id, Decision(action="closed", note=note)))
+        return row
+
     def follow_up(self, ticket_id, record, reply):
+        self.log.append((ticket_id, Decision(action="customer_replied", reply=reply)))
         record.id = ticket_id
         self.rows[ticket_id] = record
         return record
@@ -55,6 +86,7 @@ class MemoryRepo:
 def api(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "x")
     monkeypatch.setenv("REVIEW_API_KEY", "test-key")
+    monkeypatch.setenv("PROCESSING", "inline")
     get_settings.cache_clear()
     limit.calls.clear()
     repo, calls = MemoryRepo(), []
@@ -153,3 +185,62 @@ def test_a_reply_is_refused_when_we_are_not_waiting(api):
     response = api.post("/tickets/1/reply", json={"body": "hello"}, headers=KEY)
 
     assert response.status_code == 409
+
+
+@pytest.fixture
+def background(api, monkeypatch):
+    monkeypatch.setenv("PROCESSING", "worker")
+    get_settings.cache_clear()
+    return api
+
+
+def auto(subject, body):
+    draft = Draft(kind="question", reply="Which invoice?", article_ids=["KB-007"])
+    return {"outcome": "auto_sent", "reason": "r", "draft": draft, "path": []}
+
+
+def test_in_worker_mode_the_customer_does_not_wait_for_the_ai(background):
+    response = submit(background)
+
+    assert response.json()["status"] == "received"
+    assert background.calls == []
+
+    assert process_one(background.repo, auto) is True
+    assert background.get("/tickets/1", headers=KEY).json()["status"] == (
+        "waiting_customer"
+    )
+    assert process_one(background.repo, auto) is False
+
+
+def test_the_worker_never_auto_sends_after_a_customer_reply(background):
+    submit(background)
+    process_one(background.repo, auto)
+
+    background.post("/tickets/1/reply", json={"body": "55"}, headers=KEY)
+    process_one(background.repo, auto)
+
+    assert background.repo.get(1).status == "waiting_review"
+
+
+def test_the_worker_gives_up_on_a_ticket_that_keeps_failing(background):
+    submit(background)
+    background.repo.get(1).attempts = 3
+
+    process_one(background.repo, auto)
+
+    assert background.repo.get(1).status == "needs_reply"
+
+
+def test_a_junk_ticket_can_be_closed_without_a_reply(api):
+    submit(api, "string")
+
+    closed = api.post("/reviews/1/close", json={"note": "test junk"}, headers=KEY)
+
+    assert closed.json()["status"] == "closed"
+    assert api.get("/reviews", headers=KEY).json() == []
+    assert api.get("/tickets/1/history", headers=KEY).json()[0]["action"] == "closed"
+
+
+@pytest.mark.parametrize("path", ["/tickets", "/tickets/1", "/tickets/1/history"])
+def test_ticket_lists_need_the_key(api, path):
+    assert api.get(path).status_code == 401

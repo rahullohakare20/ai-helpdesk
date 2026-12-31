@@ -105,3 +105,17 @@ def test_a_ticket_is_stored_once_and_can_be_followed_up(conn):
     assert [t.id for t in repo.open_tickets()] == [first.id]
     # not waiting for the customer any more, so a second reply changes nothing
     assert repo.follow_up(first.id, record(), "again") is None
+
+
+def test_each_waiting_ticket_is_claimed_once(conn):
+    repo = TicketRepo(conn)
+    waiting = record("received")
+    saved = repo.add("queued", waiting)
+
+    claimed = repo.claim()
+
+    assert (claimed.id, claimed.attempts) == (saved.id, 1)
+    assert repo.claim() is None
+    assert repo.finish(saved.id, record()).status == "waiting_customer"
+    assert [d.action for d in repo.history(saved.id)] == ["auto_sent"]
+    assert repo.recent()[0].id == saved.id

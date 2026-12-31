@@ -80,6 +80,12 @@ function Decision({ ticket, api, onRefused, onDone }: Props & { ticket: Ticket; 
       onDone();
     });
 
+  const dismiss = () =>
+    run(async () => {
+      await api.close(ticket.id, note.trim());
+      onDone();
+    });
+
   const reject = () =>
     run(async () => {
       await api.reject(ticket.id, note.trim());
@@ -106,19 +112,22 @@ function Decision({ ticket, api, onRefused, onDone }: Props & { ticket: Ticket; 
       <button className="primary" onClick={send} disabled={busy || !reply.trim()}>
         {hasDraft && reply === ticket.draft_reply ? "Approve and send" : "Send reply"}
       </button>
-      {hasDraft && (
-        <div className="reject">
-          <input
-            placeholder="Why is the draft wrong?"
-            maxLength={500}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-          />
+      <div className="reject">
+        <input
+          placeholder={hasDraft ? "Why reject or close?" : "Why close without a reply?"}
+          maxLength={500}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+        {hasDraft && (
           <button onClick={reject} disabled={busy || note.trim().length < 3}>
             Reject draft
           </button>
-        </div>
-      )}
+        )}
+        <button onClick={dismiss} disabled={busy || note.trim().length < 3}>
+          Close without reply
+        </button>
+      </div>
     </>
   );
 }

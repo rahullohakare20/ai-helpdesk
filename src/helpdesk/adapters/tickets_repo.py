@@ -2,7 +2,7 @@
 
 from psycopg.rows import dict_row
 
-from helpdesk.domain.record import OPEN, TicketRecord
+from helpdesk.domain.record import OPEN, Decision, TicketRecord
 
 COLUMNS = (
     "subject, body, status, outcome, reason, team, priority, path, "
@@ -52,6 +52,70 @@ class TicketRepo:
             rows = cursor.execute(sql, (list(OPEN),)).fetchall()
         return [TicketRecord(**row) for row in rows]
 
+    def recent(self, limit: int = 100) -> list[TicketRecord]:
+        with self.conn.cursor(row_factory=dict_row) as cursor:
+            sql = "SELECT * FROM tickets ORDER BY id DESC LIMIT %s"
+            rows = cursor.execute(sql, (limit,)).fetchall()
+        return [TicketRecord(**row) for row in rows]
+
+    def history(self, ticket_id: int) -> list[Decision]:
+        sql = (
+            "SELECT action, reply, note, created_at FROM decisions "
+            "WHERE ticket_id = %s ORDER BY id"
+        )
+        with self.conn.cursor(row_factory=dict_row) as cursor:
+            rows = cursor.execute(sql, (ticket_id,)).fetchall()
+        return [Decision(**row) for row in rows]
+
+    def claim(self) -> TicketRecord | None:
+        """Take the oldest waiting ticket. SKIP LOCKED: no two workers get it.
+
+        One left "processing" for 10 minutes belongs to a worker that died.
+        """
+        sql = """
+            UPDATE tickets
+            SET status = 'processing', claimed_at = now(), attempts = attempts + 1
+            WHERE id = (
+                SELECT id FROM tickets
+                WHERE status = 'received'
+                   OR (status = 'processing'
+                       AND claimed_at < now() - interval '10 minutes')
+                ORDER BY id
+                LIMIT 1
+                FOR UPDATE SKIP LOCKED
+            )
+            RETURNING *
+        """
+        return self._one(sql, ())
+
+    def finish(self, ticket_id: int, record: TicketRecord) -> TicketRecord | None:
+        """Store the worker's result."""
+        changes = ", ".join(f"{name} = %({name})s" for name in COLUMNS.split(", "))
+        sql = (
+            f"UPDATE tickets SET {changes} "
+            "WHERE id = %(id)s AND status = 'processing' RETURNING *"
+        )
+        with self.conn.transaction():
+            saved = self._one(sql, record.model_dump() | {"id": ticket_id})
+            if saved and saved.status == "waiting_customer":
+                self._log(ticket_id, "auto_sent", saved.final_reply, saved.reason)
+        return saved
+
+    def has_customer_reply(self, ticket_id: int) -> bool:
+        return any(d.action == "customer_replied" for d in self.history(ticket_id))
+
+    def dismiss(self, ticket_id: int, note: str) -> TicketRecord | None:
+        """Close an open ticket that needs no answer, such as junk."""
+        sql = (
+            "UPDATE tickets SET status = 'closed' "
+            "WHERE id = %s AND status = ANY(%s) RETURNING *"
+        )
+        with self.conn.transaction():
+            saved = self._one(sql, (ticket_id, list(OPEN)))
+            if saved:
+                self._log(ticket_id, "closed", None, note)
+        return saved
+
     def close(
         self, ticket_id: int, status: str, reply: str, team: str | None, action: str
     ) -> TicketRecord | None:
@@ -85,7 +149,7 @@ class TicketRepo:
         """Update a ticket with the result of running it again."""
         changes = ", ".join(f"{name} = %({name})s" for name in COLUMNS.split(", "))
         sql = (
-            f"UPDATE tickets SET {changes} "
+            f"UPDATE tickets SET {changes}, claimed_at = NULL, attempts = 0 "
             "WHERE id = %(id)s AND status = 'waiting_customer' RETURNING *"
         )
         with self.conn.transaction():

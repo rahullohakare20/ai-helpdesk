@@ -17,7 +17,7 @@ export default function TicketView({ ticket }: { ticket: Ticket }) {
         <dt>Why</dt>
         <dd>{ticket.reason}</dd>
         <dt>Steps</dt>
-        <dd>{ticket.path.join(" → ")}</dd>
+        <dd>{ticket.path.join(" → ") || "not started"}</dd>
         {ticket.article_ids.length > 0 && (
           <>
             <dt>Help articles</dt>

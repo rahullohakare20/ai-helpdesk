@@ -1,23 +1,63 @@
-import { useState, type FormEvent } from "react";
-import type { Api, Ticket } from "./api";
+import { useEffect, useState, type FormEvent } from "react";
+import { ApiError, type Api, type Ticket } from "./api";
 import TicketView from "./TicketView";
 import { useAction } from "./useAction";
 
-type Props = { api: Api; onRefused: (message: string) => void };
+type Props = {
+  api: Api;
+  onRefused: (message: string) => void;
+  ticketId: number | null;
+  onTicket: (id: number | null) => void;
+};
+
+const EVERY_MS = 3000;
 
 /** Plays the customer, so the whole flow can be shown without an email system. */
-export default function TryIt({ api, onRefused }: Props) {
+export default function TryIt({ api, onRefused, ticketId, onTicket }: Props) {
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [answer, setAnswer] = useState("");
   const [ticket, setTicket] = useState<Ticket | null>(null);
+  const [round, setRound] = useState(0); // restarts the checking after an answer
   const { busy, error, run } = useAction(onRefused);
+
+  // keep asking until there is something for the customer
+  useEffect(() => {
+    if (ticketId === null) return;
+    let stopped = false;
+    let timer: number | undefined;
+
+    async function check() {
+      try {
+        const latest = await api.get(ticketId!);
+        if (stopped) return;
+        setTicket(latest);
+        if (["waiting_customer", "replied", "closed"].includes(latest.status)) return;
+      } catch (problem) {
+        if (stopped) return;
+        if (problem instanceof ApiError && problem.status === 401) {
+          onRefused(problem.message);
+          return;
+        }
+      }
+      timer = window.setTimeout(check, EVERY_MS);
+    }
+
+    check();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [api, ticketId, round, onRefused]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
     run(async () => {
       setTicket(null);
-      setTicket(await api.submit(subject, body));
+      onTicket(null);
+      const saved = await api.submit(subject, body);
+      setTicket(saved);
+      onTicket(saved.id);
     });
   }
 
@@ -26,6 +66,7 @@ export default function TryIt({ api, onRefused }: Props) {
     run(async () => {
       setTicket(await api.customerReply(ticket!.id, answer));
       setAnswer("");
+      setRound((n) => n + 1);
     });
   }
 
@@ -57,10 +98,10 @@ export default function TryIt({ api, onRefused }: Props) {
         {!ticket && <p>{busy ? "Working…" : "The result appears here."}</p>}
         {ticket && (
           <>
-            <TicketView ticket={ticket} />
-            {ticket.status === "waiting_customer" ? (
+            <h2>What the customer sees</h2>
+            <p className="message sent">{customerSees(ticket)}</p>
+            {ticket.status === "waiting_customer" && (
               <form onSubmit={reply}>
-                <p className="message sent">{ticket.final_reply}</p>
                 <label>
                   Customer's answer
                   <textarea
@@ -75,12 +116,21 @@ export default function TryIt({ api, onRefused }: Props) {
                   Answer
                 </button>
               </form>
-            ) : (
-              <p className="hint">A person handles this one in the review queue.</p>
             )}
+            <hr />
+            <p className="hint">Behind the scenes</p>
+            <TicketView ticket={ticket} />
           </>
         )}
       </section>
     </main>
   );
+}
+
+function customerSees(ticket: Ticket): string {
+  if (ticket.status === "waiting_customer" || ticket.status === "replied") {
+    return ticket.final_reply ?? "";
+  }
+  if (ticket.status === "closed") return "This ticket was closed without a reply.";
+  return "We received your ticket. A reply will appear here.";
 }

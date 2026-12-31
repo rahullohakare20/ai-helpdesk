@@ -13,3 +13,6 @@ dev = ["pytest", "httpx", "ruff", "scikit-learn"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
