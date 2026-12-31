@@ -8,6 +8,7 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel
 
+from helpdesk.adapters.tracing import name_model, traced
 from helpdesk.config import get_settings
 
 log = logging.getLogger(__name__)
@@ -53,6 +54,7 @@ class GeminiLLM:
             ),
         )
 
+    @traced("gemini")
     def complete(
         self,
         prompt: str,
@@ -61,6 +63,7 @@ class GeminiLLM:
         schema: type[BaseModel] | None = None,
     ) -> LLMReply:
         """With a schema, the model must answer as JSON of that shape."""
+        name_model("google_genai", model)
         started = time.perf_counter()
         try:
             response = self.client.models.generate_content(
@@ -103,6 +106,7 @@ class GroqLLM:
         self.api_key = api_key
         self.client = client or httpx.Client(timeout=30)
 
+    @traced("groq")
     def complete(
         self,
         prompt: str,
@@ -110,6 +114,7 @@ class GroqLLM:
         model: str,
         schema: type[BaseModel] | None = None,
     ) -> LLMReply:
+        name_model("groq", model)
         if not self.api_key:
             raise LLMError("GROQ_API_KEY is not set")
         request = {

@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "ai-helpdesk"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["fastapi", "uvicorn[standard]", "pydantic-settings", "fastembed", "psycopg[binary]", "pgvector", "google-genai", "py3langid>=0.4", "httpx", "langgraph"]
+dependencies = ["fastapi", "uvicorn[standard]", "pydantic-settings", "fastembed", "psycopg[binary]", "pgvector", "google-genai", "py3langid>=0.4", "httpx", "langgraph", "langsmith"]
 
 [project.optional-dependencies]
 dev = ["pytest", "httpx", "ruff", "scikit-learn"]

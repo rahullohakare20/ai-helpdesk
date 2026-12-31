@@ -24,6 +24,12 @@ class Settings(BaseSettings):
         "postgresql://helpdesk:local-only@127.0.0.1:5433/helpdesk"
     )
 
+    # monitoring: see each ticket's steps, time and tokens in LangSmith
+    langsmith_tracing: bool = False
+    langsmith_api_key: SecretStr | None = None
+    langsmith_endpoint: str = "https://api.smith.langchain.com"  # your region's
+    langsmith_project: str = "ai-helpdesk"
+
     triage_model: str = "gemini-3.1-flash-lite"
     judge_model: str = "openai/gpt-oss-120b"
     fallback_model: str = "openai/gpt-oss-20b"  # backup writer

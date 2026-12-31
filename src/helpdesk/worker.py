@@ -8,6 +8,7 @@ import time
 
 from helpdesk.adapters.db import connect
 from helpdesk.adapters.tickets_repo import TicketRepo
+from helpdesk.adapters.tracing import setup_tracing
 from helpdesk.api.dependencies import get_workflow, prepare_database
 from helpdesk.processing import after_customer_reply, to_record
 
@@ -36,6 +37,7 @@ def process_one(repo, workflow) -> bool:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    setup_tracing()
     prepare_database()
     workflow = get_workflow()
     log.info("worker ready, waiting for tickets (Ctrl+C to stop)")

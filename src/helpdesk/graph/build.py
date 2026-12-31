@@ -173,7 +173,13 @@ def run_ticket(graph, subject: str, body: str) -> TicketState:
     """Never crashes on a ticket: any failure hands it to a person."""
     token = BACKUPS_USED.set([])  # a fresh list for each ticket
     try:
-        return graph.invoke({"subject": subject, "body": body, "path": []})
+        # masked before anything, because the trace records what goes in
+        start = {
+            "subject": mask_pii(subject)[0],
+            "body": mask_pii(body)[0],
+            "path": [],
+        }
+        return graph.invoke(start, config={"run_name": "ticket"})
     except Exception as error:  # last line of defence, so deliberately broad
         log.exception("workflow failed")
         return {"outcome": "manual", "reason": f"error: {type(error).__name__}"}
