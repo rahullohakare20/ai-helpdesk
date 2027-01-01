@@ -29,14 +29,17 @@ export type Ticket = {
   final_reply: string | null;
 };
 
+// the order the department queues appear in
 export const TEAMS = [
+  "Security",
+  "Legal",
+  "Service Outages and Maintenance",
   "Technical Support",
   "Product Support",
   "Customer Service",
   "IT Support",
   "Billing and Payments",
   "Returns and Exchanges",
-  "Service Outages and Maintenance",
   "Sales and Pre-Sales",
   "Human Resources",
   "General Inquiry",
@@ -49,7 +52,7 @@ export const STATUS_TEXT: Record<Status, string> = {
   needs_reply: "Write a reply",
   waiting_customer: "Waiting for customer",
   replied: "Replied",
-  closed: "Closed without reply",
+  closed: "Closed",
 };
 
 export class ApiError extends Error {

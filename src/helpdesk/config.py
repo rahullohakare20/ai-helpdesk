@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     # inline: the request waits for the AI. worker: helpdesk.worker does it later
     processing: Literal["inline", "worker"] = "inline"
     triage_examples: bool = False  # measured: no gain on 20 test tickets
+    # the customer screen is switched off until this is set (12+ characters)
+    demo_code: SecretStr | None = None
+    daily_message_limit: int = 50  # all customers together: caps model use
+    api_docs: bool = False  # True shows /docs; keep it off on a public server
     review_api_key: SecretStr | None = None  # without it the API stays closed
     database_url: SecretStr = SecretStr(
         "postgresql://helpdesk:local-only@127.0.0.1:5433/helpdesk"

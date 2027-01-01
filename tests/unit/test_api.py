@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from helpdesk.api.auth import wrong_guesses
 from helpdesk.api.dependencies import get_repo, get_workflow
 from helpdesk.api.limits import RateLimit
 from helpdesk.api.main import app
@@ -18,6 +19,7 @@ class MemoryRepo:
 
     def __init__(self):
         self.rows, self.fingerprints, self.log = {}, {}, []
+        self.owners = {}
 
     def find(self, fingerprint):
         return self.fingerprints.get(fingerprint)
@@ -25,10 +27,26 @@ class MemoryRepo:
     def get(self, ticket_id):
         return self.rows.get(ticket_id)
 
-    def add(self, fingerprint, record):
+    def add(self, fingerprint, record, customer_id=None):
         record.id = len(self.rows) + 1
         self.rows[record.id] = self.fingerprints[fingerprint] = record
+        self.owners[record.id] = customer_id
+        if record.status == "waiting_customer":
+            sent = Decision(action="auto_sent", reply=record.final_reply)
+            self.log.append((record.id, sent))
         return record
+
+    def owned(self, ticket_id, customer_id):
+        if self.owners.get(ticket_id) != customer_id:
+            return None
+        return self.rows[ticket_id]
+
+    def for_customer(self, customer_id):
+        return [r for i, r in self.rows.items() if self.owners[i] == customer_id]
+
+    def messages_today(self):
+        replies = [d for _, d in self.log if d.action == "customer_replied"]
+        return len(self.rows) + len(replies)
 
     def open_tickets(self):
         return [r for r in self.rows.values() if r.status in OPEN]
@@ -74,6 +92,12 @@ class MemoryRepo:
         self.rows[ticket_id] = record
         return record
 
+    def thank(self, ticket_id, reply):
+        row = self.rows[ticket_id]
+        row.status = "closed"
+        self.log.append((ticket_id, Decision(action="customer_replied", reply=reply)))
+        return row
+
     def reject(self, ticket_id, note):
         row = self.rows[ticket_id]
         if row.status != "waiting_review":
@@ -89,6 +113,7 @@ def api(monkeypatch):
     monkeypatch.setenv("PROCESSING", "inline")
     get_settings.cache_clear()
     limit.calls.clear()
+    wrong_guesses.calls.clear()
     repo, calls = MemoryRepo(), []
 
     def workflow(subject, body):
@@ -244,3 +269,13 @@ def test_a_junk_ticket_can_be_closed_without_a_reply(api):
 @pytest.mark.parametrize("path", ["/tickets", "/tickets/1", "/tickets/1/history"])
 def test_ticket_lists_need_the_key(api, path):
     assert api.get(path).status_code == 401
+
+
+def test_the_customer_can_write_back_after_an_answer(api):
+    submit(api)
+    api.post("/reviews/1/approve", json={}, headers=KEY)
+    api.repo.get(1).status = "replied"
+
+    again = api.post("/tickets/1/reply", json={"body": "still wrong"}, headers=KEY)
+
+    assert again.json()["status"] == "waiting_review"

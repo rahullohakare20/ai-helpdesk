@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Api, Ticket } from "./api";
 import { STATUS_TEXT, TEAMS } from "./api";
+import DepartmentList from "./DepartmentList";
+import { byDepartment } from "./queues";
 import TicketView from "./TicketView";
 import { useAction } from "./useAction";
 
 type Props = { api: Api; onRefused: (message: string) => void };
 
-export default function Reviews({ api, onRefused }: Props) {
+const CHECK_EVERY_MS = 10_000;
+// after this long we stop asking, so a forgotten tab lets the server sleep
+const STOP_AFTER_MS = 5 * 60_000;
+
+export default function Reviews({ api, onRefused, start }: Props & { start: number | null }) {
   const [tickets, setTickets] = useState<Ticket[] | null>(null);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(start);
+  const [department, setDepartment] = useState(""); // "": all of them
+  const [round, setRound] = useState(0); // Refresh restarts the checking
   const { busy, error, run } = useAction(onRefused);
 
   const load = useCallback(
@@ -18,34 +26,42 @@ export default function Reviews({ api, onRefused }: Props) {
 
   useEffect(() => {
     load();
-  }, [load]);
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      if (Date.now() - started > STOP_AFTER_MS) return window.clearInterval(timer);
+      if (document.visibilityState === "visible") {
+        api.queue().then(setTickets).catch(() => {});
+      }
+    }, CHECK_EVERY_MS);
+    return () => window.clearInterval(timer);
+  }, [api, load, round]);
 
-  const ticket = tickets?.find((t) => t.id === selected) ?? tickets?.[0];
+  const groups = byDepartment(tickets ?? []);
+  const visible = groups
+    .filter((group) => !department || group.name === department)
+    .flatMap((group) => group.list);
+  const ticket = visible.find((t) => t.id === selected) ?? visible[0];
+
+  // stay on this ticket when newer ones arrive, or typed text would be lost
+  useEffect(() => {
+    if (ticket && ticket.id !== selected) setSelected(ticket.id);
+  }, [ticket, selected]);
 
   return (
     <main className="split">
       <aside className="card">
-        <button onClick={load} disabled={busy}>
+        <button onClick={() => setRound((n) => n + 1)} disabled={busy}>
           Refresh
         </button>
-        {tickets?.length === 0 && <p>Nothing is waiting.</p>}
-        <ul>
-          {tickets?.map((t) => (
-            <li key={t.id}>
-              <button
-                className={t.id === ticket?.id ? "row on" : "row"}
-                onClick={() => setSelected(t.id)}
-              >
-                <strong>
-                  #{t.id} {t.subject || t.body.slice(0, 50)}
-                </strong>
-                <small>
-                  {STATUS_TEXT[t.status]} · {t.priority ?? "no priority"}
-                </small>
-              </button>
-            </li>
-          ))}
-        </ul>
+        {tickets && visible.length === 0 && <p>Nothing is waiting.</p>}
+        <DepartmentList
+          queues={groups}
+          department={department}
+          onDepartment={setDepartment}
+          selected={ticket?.id}
+          onSelect={setSelected}
+          detail={(t) => `${STATUS_TEXT[t.status]} · ${t.priority ?? "no priority"}`}
+        />
       </aside>
       <section className="card">
         {error && <p className="error">{error}</p>}

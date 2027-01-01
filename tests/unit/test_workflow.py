@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import pytest
+
 from helpdesk.domain.chunk import Chunk
 from helpdesk.graph.build import Services, build_graph, run_ticket
 
@@ -136,3 +138,15 @@ def test_the_model_can_flag_what_the_rules_miss():
 
     assert result["outcome"] == "manual"
     assert result["reason"] == "risk: security (AI)"
+
+
+@pytest.mark.parametrize(
+    ("body", "team"),
+    [
+        ("Someone hacked our account", "Security"),
+        ("I will take legal action", "Legal"),
+        ("Your website is down", "Service Outages and Maintenance"),
+    ],
+)
+def test_risky_tickets_reach_the_right_department(body, team):
+    assert run(body=body)["team"] == team

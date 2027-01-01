@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 
 from helpdesk.api.auth import require_key
 from helpdesk.api.dependencies import Repo
-from helpdesk.domain.labels import Queue
+from helpdesk.domain.labels import Team
 from helpdesk.domain.record import OPEN, TicketRecord
 
 router = APIRouter(prefix="/reviews", dependencies=[Depends(require_key)])
@@ -11,7 +11,7 @@ router = APIRouter(prefix="/reviews", dependencies=[Depends(require_key)])
 
 class Approval(BaseModel):
     reply: str | None = Field(default=None, max_length=5000)  # empty: use the draft
-    team: Queue | None = None  # empty: keep the suggested team
+    team: Team | None = None  # empty: keep the suggested team
 
 
 class Rejection(BaseModel):

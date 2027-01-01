@@ -3,12 +3,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from langchain_core.tracers.langchain import wait_for_all_tracers
 
 from helpdesk.adapters.tracing import setup_tracing
-from helpdesk.api import routes_review, routes_tickets
+from helpdesk.api import routes_customer, routes_review, routes_tickets
 from helpdesk.api.dependencies import Repo
+from helpdesk.api.protect import protect
 from helpdesk.config import get_settings
 
 
@@ -22,6 +24,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 
 app = FastAPI(title="Helpdesk Copilot", lifespan=lifespan)
+app.middleware("http")(protect)
+app.include_router(routes_customer.router)
 app.include_router(routes_tickets.router)
 app.include_router(routes_review.router)
 
@@ -43,4 +47,9 @@ def health() -> dict[str, str]:
 # hide an API route. The files are public; every API call still needs the key.
 WEB = Path("web/dist")
 if WEB.is_dir():
+
+    @app.get("/customer", include_in_schema=False)
+    def customer_screen() -> FileResponse:
+        return FileResponse(WEB / "index.html")  # same app, it reads the address
+
     app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

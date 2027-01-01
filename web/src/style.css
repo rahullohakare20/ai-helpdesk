@@ -60,3 +60,19 @@ ol { padding-left: 1.2rem; }
 hr { border: 0; border-top: 1px solid var(--line); margin: 1rem 0; }
 .reject { flex-wrap: wrap; }
 .reject input { flex: 1; min-width: 180px; width: auto; }
+.message small { display: block; color: var(--muted); margin-bottom: 0.25rem; }
+div.message { margin-bottom: 0.75rem; }
+
+/* customer side: warm and green. Agent side: cool, with a dark header bar. */
+:root[data-screen="customer"] { --bg: #f7f4ee; --accent: #0f766e; --bar: #0f766e; }
+:root[data-screen="agent"] { --bg: #eef0f7; --accent: #4a41b8; --bar: #1f2347; }
+@media (prefers-color-scheme: dark) {
+  :root[data-screen="customer"] { --bg: #121715; --card: #1b2421; --accent: #4fd1c0; --bar: #0b4f49; }
+  :root[data-screen="agent"] { --bg: #13141f; --card: #1c1e2e; --accent: #a59dff; --bar: #262a55; }
+}
+header { background: var(--bar); color: #fff; margin-bottom: 1rem; }
+header button { background: transparent; color: #fff; border-color: rgb(255 255 255 / 0.4); }
+header button.on { background: #fff; border-color: #fff; color: #1f2347; }
+.queue summary { cursor: pointer; font-weight: 600; font-size: 0.85rem; margin: 0.75rem 0 0.4rem; }
+.queue summary span { color: var(--muted); font-weight: 400; }
+.queue ul { margin: 0; }
