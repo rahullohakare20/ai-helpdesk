@@ -8,7 +8,7 @@ from langgraph.graph import END, START, StateGraph
 
 from helpdesk.adapters.llm import BACKUPS_USED
 from helpdesk.generation.drafter import draft_reply, load_article
-from helpdesk.graph.routing import team_for, why_not_auto
+from helpdesk.graph.routing import team_for, team_for_risk, why_not_auto
 from helpdesk.graph.state import TicketState
 from helpdesk.guardrails.auto_check import only_asks_for_details
 from helpdesk.guardrails.input_checks import check_input
@@ -58,7 +58,8 @@ def build_graph(services: Services):
         # from here on, only the masked text exists in the workflow
         safe = {"subject": check.subject, "body": check.body}
         if check.reasons:
-            return safe | manual(state, "input", f"input: {', '.join(check.reasons)}")
+            stopped = manual(state, "input", f"input: {', '.join(check.reasons)}")
+            return safe | stopped | {"team": team_for_risk(check.reasons)}
         return passed(state, "input", **safe)
 
     def triage(state):
@@ -81,7 +82,8 @@ def build_graph(services: Services):
         if not reasons:  # rules first: free and certain. Then ask the model.
             reasons = ai_risk(subject, body, services.llm, services.model)
         if reasons:
-            return manual(state, "risk", f"risk: {', '.join(reasons)}")
+            stopped = manual(state, "risk", f"risk: {', '.join(reasons)}")
+            return stopped | {"team": team_for_risk(reasons)}
         return passed(state, "risk")
 
     def look_for(question):

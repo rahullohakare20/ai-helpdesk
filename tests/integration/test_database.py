@@ -119,3 +119,32 @@ def test_each_waiting_ticket_is_claimed_once(conn):
     assert repo.finish(saved.id, record()).status == "waiting_customer"
     assert [d.action for d in repo.history(saved.id)] == ["auto_sent"]
     assert repo.recent()[0].id == saved.id
+
+
+def test_a_reply_reopens_an_answered_ticket_but_not_a_closed_one(conn):
+    repo = TicketRepo(conn)
+    answered = repo.add("one", record("replied"))
+    closed = repo.add("two", record("closed"))
+
+    assert repo.follow_up(answered.id, record("waiting_review"), "and?")
+    assert repo.follow_up(closed.id, record("waiting_review"), "and?") is None
+
+
+def test_tickets_belong_to_the_browser_that_opened_them(conn):
+    repo = TicketRepo(conn)
+    saved = repo.add("mine", record(), "me")
+
+    repo.follow_up(saved.id, record("waiting_review"), "more")
+
+    assert repo.owned(saved.id, "me").id == saved.id
+    assert repo.owned(saved.id, "someone else") is None
+    assert [t.id for t in repo.for_customer("me")] == [saved.id]
+    assert repo.messages_today() == 2  # the ticket and the reply
+
+
+def test_a_thank_you_closes_an_answered_ticket(conn):
+    repo = TicketRepo(conn)
+    saved = repo.add("thanked", record("replied"))
+
+    assert repo.thank(saved.id, "thanks").status == "closed"
+    assert repo.thank(saved.id, "thanks") is None

@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Api, Decision, Ticket } from "./api";
 import { STATUS_TEXT } from "./api";
+import DepartmentList from "./DepartmentList";
+import { byDepartment } from "./queues";
 import TicketView from "./TicketView";
 import { useAction } from "./useAction";
 
-type Props = { api: Api; onRefused: (message: string) => void };
+type Props = {
+  api: Api;
+  onRefused: (message: string) => void;
+  onAnswer: (id: number) => void;
+};
 
 const WHAT: Record<string, string> = {
   auto_sent: "System sent the reply",
@@ -17,10 +23,12 @@ const WHAT: Record<string, string> = {
 };
 
 /** Every ticket, what was sent, and who decided it. */
-export default function AllTickets({ api, onRefused }: Props) {
+export default function AllTickets({ api, onRefused, onAnswer }: Props) {
   const [tickets, setTickets] = useState<Ticket[] | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [history, setHistory] = useState<Decision[]>([]);
+  const [search, setSearch] = useState("");
+  const [department, setDepartment] = useState("");
   const { busy, error, run } = useAction(onRefused);
 
   const load = useCallback(() => run(async () => setTickets(await api.all())), [api, run]);
@@ -29,7 +37,15 @@ export default function AllTickets({ api, onRefused }: Props) {
     load();
   }, [load]);
 
-  const ticket = tickets?.find((t) => t.id === selected) ?? tickets?.[0];
+  const wanted = search.replace("#", "").trim();
+  const shown = tickets?.filter((t) => String(t.id).startsWith(wanted));
+  const groups = byDepartment(shown ?? []);
+  // a search looks in every department
+  const chosen = wanted ? "" : department;
+  const visible = groups
+    .filter((group) => !chosen || group.name === chosen)
+    .flatMap((group) => group.list);
+  const ticket = visible.find((t) => t.id === selected) ?? visible[0];
   const id = ticket?.id;
 
   useEffect(() => {
@@ -52,28 +68,30 @@ export default function AllTickets({ api, onRefused }: Props) {
         <button onClick={load} disabled={busy}>
           Refresh
         </button>
-        {tickets?.length === 0 && <p>No tickets yet.</p>}
-        <ul>
-          {tickets?.map((t) => (
-            <li key={t.id}>
-              <button
-                className={t.id === ticket?.id ? "row on" : "row"}
-                onClick={() => setSelected(t.id)}
-              >
-                <strong>
-                  #{t.id} {t.subject || t.body.slice(0, 50)}
-                </strong>
-                <small>{STATUS_TEXT[t.status]}</small>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <label>
+          Search by ticket number
+          <input inputMode="numeric" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </label>
+        {shown?.length === 0 && <p>{wanted ? "No match." : "No tickets yet."}</p>}
+        <DepartmentList
+          queues={groups}
+          department={chosen}
+          onDepartment={setDepartment}
+          selected={ticket?.id}
+          onSelect={setSelected}
+          detail={(t) => STATUS_TEXT[t.status]}
+        />
       </aside>
       <section className="card">
         {error && <p className="error">{error}</p>}
         {ticket ? (
           <>
             <TicketView ticket={ticket} />
+            {(ticket.status === "waiting_review" || ticket.status === "needs_reply") && (
+              <button className="primary" onClick={() => onAnswer(ticket.id)}>
+                Answer this ticket
+              </button>
+            )}
             {ticket.final_reply && <p className="message sent">{ticket.final_reply}</p>}
             <h2>History</h2>
             {history.length === 0 && <p className="hint">No decisions yet.</p>}

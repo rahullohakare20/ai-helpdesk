@@ -7,5 +7,5 @@ const api = "http://127.0.0.1:8000";
 
 export default defineConfig({
   plugins: [react()],
-  server: { proxy: { "/tickets": api, "/reviews": api } },
+  server: { proxy: { "/tickets": api, "/reviews": api, "/customer/api": api } },
 });

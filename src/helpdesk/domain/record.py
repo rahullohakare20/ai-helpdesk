@@ -15,6 +15,8 @@ Status = Literal[
     "closed",
 ]
 OPEN: tuple[Status, ...] = ("waiting_review", "needs_reply")
+# the customer may write back after a question, and also after an answer
+CAN_REPLY: tuple[Status, ...] = ("waiting_customer", "replied")
 
 
 class TicketRecord(BaseModel):

@@ -96,6 +96,7 @@ jobs:
           done
           curl -fsS localhost:8000/ready
           curl -fsS localhost:8000/ | grep -q "Helpdesk Copilot"
+          curl -fsS localhost:8000/customer | grep -q "Helpdesk Copilot"
       - name: App log if something failed
         if: failure()
         run: docker logs app || true

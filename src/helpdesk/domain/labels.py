@@ -15,6 +15,8 @@ Queue = Literal[
     "Human Resources",
     "General Inquiry",
 ]
+# departments people can assign: the model's queues plus two that only rules use
+Team = Queue | Literal["Security", "Legal"]
 Priority = Literal["low", "medium", "high"]
 
 

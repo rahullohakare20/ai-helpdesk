@@ -2,7 +2,7 @@
 
 from psycopg.rows import dict_row
 
-from helpdesk.domain.record import OPEN, Decision, TicketRecord
+from helpdesk.domain.record import CAN_REPLY, OPEN, Decision, TicketRecord
 
 COLUMNS = (
     "subject, body, status, outcome, reason, team, priority, path, "
@@ -26,7 +26,9 @@ class TicketRepo:
     def get(self, ticket_id: int) -> TicketRecord | None:
         return self._one("SELECT * FROM tickets WHERE id = %s", (ticket_id,))
 
-    def add(self, fingerprint: str, record: TicketRecord) -> TicketRecord:
+    def add(
+        self, fingerprint: str, record: TicketRecord, customer_id: str | None = None
+    ) -> TicketRecord:
         names = COLUMNS.split(", ")
         values = ", ".join(f"%({name})s" for name in names)
         sql = (
@@ -39,9 +41,33 @@ class TicketRepo:
             saved = self._one(sql, params)
             if saved is None:  # someone saved the same ticket a moment ago
                 return self.find(fingerprint)
+            if customer_id:
+                sql = "UPDATE tickets SET customer_id = %s WHERE id = %s"
+                self.conn.execute(sql, (customer_id, saved.id))
             if saved.status == "waiting_customer":
                 self._log(saved.id, "auto_sent", saved.final_reply, saved.reason)
         return saved
+
+    def owned(self, ticket_id: int, customer_id: str) -> TicketRecord | None:
+        sql = "SELECT * FROM tickets WHERE id = %s AND customer_id = %s"
+        return self._one(sql, (ticket_id, customer_id))
+
+    def for_customer(self, customer_id: str) -> list[TicketRecord]:
+        sql = "SELECT * FROM tickets WHERE customer_id = %s ORDER BY id DESC LIMIT 50"
+        with self.conn.cursor(row_factory=dict_row) as cursor:
+            rows = cursor.execute(sql, (customer_id,)).fetchall()
+        return [TicketRecord(**row) for row in rows]
+
+    def messages_today(self) -> int:
+        """New tickets and replies in the last 24 hours."""
+        sql = """
+            SELECT (SELECT count(*) FROM tickets
+                    WHERE created_at > now() - interval '24 hours')
+                 + (SELECT count(*) FROM decisions
+                    WHERE action = 'customer_replied'
+                      AND created_at > now() - interval '24 hours')
+        """
+        return self.conn.execute(sql).fetchone()[0]
 
     def open_tickets(self) -> list[TicketRecord]:
         sql = (
@@ -116,6 +142,18 @@ class TicketRepo:
                 self._log(ticket_id, "closed", None, note)
         return saved
 
+    def thank(self, ticket_id: int, reply: str) -> TicketRecord | None:
+        sql = (
+            "UPDATE tickets SET status = 'closed' "
+            "WHERE id = %s AND status = 'replied' RETURNING *"
+        )
+        with self.conn.transaction():
+            saved = self._one(sql, (ticket_id,))
+            if saved:
+                note = "only a thank-you, so the ticket was closed"
+                self._log(ticket_id, "customer_replied", reply, note)
+        return saved
+
     def close(
         self, ticket_id: int, status: str, reply: str, team: str | None, action: str
     ) -> TicketRecord | None:
@@ -150,10 +188,14 @@ class TicketRepo:
         changes = ", ".join(f"{name} = %({name})s" for name in COLUMNS.split(", "))
         sql = (
             f"UPDATE tickets SET {changes}, claimed_at = NULL, attempts = 0 "
-            "WHERE id = %(id)s AND status = 'waiting_customer' RETURNING *"
+            "WHERE id = %(id)s AND status = ANY(%(can_reply)s) RETURNING *"
         )
         with self.conn.transaction():
-            saved = self._one(sql, record.model_dump() | {"id": ticket_id})
+            values = record.model_dump() | {
+                "id": ticket_id,
+                "can_reply": list(CAN_REPLY),
+            }
+            saved = self._one(sql, values)
             if saved:
                 self._log(ticket_id, "customer_replied", reply, None)
         return saved

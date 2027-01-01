@@ -5,7 +5,7 @@ from helpdesk.domain.labels import Triage
 
 # Which team owns each help article
 TEAMS = {
-    "KB-001": "IT Support",
+    "KB-001": "Security",
     "KB-002": "Service Outages and Maintenance",
     "KB-003": "Technical Support",
     "KB-004": "Technical Support",
@@ -14,6 +14,21 @@ TEAMS = {
     "KB-007": "Billing and Payments",
     "KB-008": "Sales and Pre-Sales",
 }
+
+
+# Risky tickets go to a department chosen by the reason, not by the model's guess
+RISK_TEAMS = {
+    "security": "Security",
+    "injection": "Security",  # someone trying to trick the AI
+    "legal": "Legal",
+    "outage": "Service Outages and Maintenance",
+}
+
+
+def team_for_risk(reasons: list[str]) -> str | None:
+    """Reasons look like "security" or "legal (AI)". Security wins over the rest."""
+    words = {reason.split()[0] for reason in reasons}
+    return next((team for name, team in RISK_TEAMS.items() if name in words), None)
 
 
 def team_for(draft: Draft, triage: Triage) -> str:
