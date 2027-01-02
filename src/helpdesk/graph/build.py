@@ -7,10 +7,14 @@ from itertools import pairwise
 from langgraph.graph import END, START, StateGraph
 
 from helpdesk.adapters.llm import BACKUPS_USED
-from helpdesk.generation.drafter import draft_reply, load_article
+from helpdesk.generation.drafter import draft_reply, is_auto_answer, load_article
 from helpdesk.graph.routing import team_for, team_for_risk, why_not_auto
 from helpdesk.graph.state import TicketState
-from helpdesk.guardrails.auto_check import only_asks_for_details
+from helpdesk.guardrails.auto_check import (
+    asks_for_a_person,
+    only_asks_for_details,
+    why_answer_needs_a_person,
+)
 from helpdesk.guardrails.input_checks import check_input
 from helpdesk.guardrails.output_checks import check_output
 from helpdesk.guardrails.pii import mask_pii
@@ -139,11 +143,24 @@ def build_graph(services: Services):
     def decide(state):
         written, labels = state["draft"], state["triage"]
         used_backup = bool(BACKUPS_USED.get())
-        reason = why_not_auto(written, labels, services.auto_send, used_backup)
-        if reason is None and not only_asks_for_details(
-            written.reply, services.judge, services.judge_model
-        ):
-            reason = "the reply does more than ask for details"
+        cited = written.article_ids
+        safe = bool(cited) and all(is_auto_answer(key) for key in cited)
+        reason = why_not_auto(written, labels, services.auto_send, used_backup, safe)
+        if reason is None and asks_for_a_person(question_of(state)):
+            reason = "the customer asks for an action or says the steps failed"
+        if reason is None and written.kind == "question":
+            if not only_asks_for_details(
+                written.reply, services.judge, services.judge_model
+            ):
+                reason = "the reply does more than ask for details"
+        elif reason is None:
+            reason = why_answer_needs_a_person(
+                written.reply,
+                {key: load_article(key) for key in cited},  # only what it cites
+                question_of(state),
+                services.judge,
+                services.judge_model,
+            )
         if reason is None and BACKUPS_USED.get():  # the last check used it
             reason = "a backup model was used"
         return passed(

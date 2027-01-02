@@ -4,6 +4,7 @@ from psycopg.rows import dict_row
 
 from helpdesk.domain.record import CAN_REPLY, OPEN, Decision, TicketRecord
 
+SENT = ("waiting_customer", "replied")  # the customer has our reply
 COLUMNS = (
     "subject, body, status, outcome, reason, team, priority, path, "
     "draft_kind, draft_reply, article_ids, final_reply"
@@ -44,7 +45,7 @@ class TicketRepo:
             if customer_id:
                 sql = "UPDATE tickets SET customer_id = %s WHERE id = %s"
                 self.conn.execute(sql, (customer_id, saved.id))
-            if saved.status == "waiting_customer":
+            if saved.outcome == "auto_sent" and saved.status in SENT:
                 self._log(saved.id, "auto_sent", saved.final_reply, saved.reason)
         return saved
 
@@ -57,6 +58,16 @@ class TicketRepo:
         with self.conn.cursor(row_factory=dict_row) as cursor:
             rows = cursor.execute(sql, (customer_id,)).fetchall()
         return [TicketRecord(**row) for row in rows]
+
+    def ai_share(self) -> tuple[int, int]:
+        """(tickets the AI replied to by itself, all tickets)."""
+        sql = """
+            SELECT (SELECT count(DISTINCT ticket_id) FROM decisions
+                    WHERE action = 'auto_sent'),
+                   (SELECT count(*) FROM tickets)
+        """
+        sent, total = self.conn.execute(sql).fetchone()
+        return sent, total
 
     def messages_today(self) -> int:
         """New tickets and replies in the last 24 hours."""
@@ -123,7 +134,7 @@ class TicketRepo:
         )
         with self.conn.transaction():
             saved = self._one(sql, record.model_dump() | {"id": ticket_id})
-            if saved and saved.status == "waiting_customer":
+            if saved and saved.outcome == "auto_sent" and saved.status in SENT:
                 self._log(ticket_id, "auto_sent", saved.final_reply, saved.reason)
         return saved
 

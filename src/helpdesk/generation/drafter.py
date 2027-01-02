@@ -9,13 +9,23 @@ from helpdesk.triage.classifier import wrap_ticket
 PROMPT = Path("prompts/draft.md")
 
 
-def load_article(article_id: str, folder: Path = Path("knowledge")) -> str:
-    """The whole article: we search small sections but give the model the full page."""
+def read_article(article_id: str, folder: Path) -> tuple[list[str], str]:
+    """The header lines and the text of one article."""
     for path in folder.glob("*.md"):
         _, header, body = path.read_text(encoding="utf-8").split("---", 2)
         if f"id: {article_id}" in header.splitlines():
-            return body.strip()
+            return header.splitlines(), body.strip()
     raise ValueError(f"Unknown article: {article_id}")
+
+
+def load_article(article_id: str, folder: Path = Path("knowledge")) -> str:
+    """The whole article: we search small sections but give the model the full page."""
+    return read_article(article_id, folder)[1]
+
+
+def is_auto_answer(article_id: str, folder: Path = Path("knowledge")) -> bool:
+    """May an answer from this article be sent without a person? Off unless marked."""
+    return "auto_answer: true" in read_article(article_id, folder)[0]
 
 
 def build_prompt(

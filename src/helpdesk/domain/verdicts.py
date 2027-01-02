@@ -16,6 +16,14 @@ class RequestOnly(BaseModel):
     only_asks_for_details: bool
 
 
+class AnswerCheck(BaseModel):
+    """The judge's opinion: may this answer go to the customer without a person?"""
+
+    supported_by_articles: bool
+    answers_everything: bool
+    needs_staff_action: bool
+
+
 class Rewrite(BaseModel):
     query: str
 

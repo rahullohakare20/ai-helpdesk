@@ -28,6 +28,17 @@ def all_tickets(repo: Repo) -> list[TicketRecord]:
     return repo.recent()
 
 
+class AiShare(BaseModel):
+    sent_by_ai: int
+    total: int
+
+
+@router.get("/tickets/ai-share")  # before {ticket_id}, or it is read as an ID
+def ai_share(repo: Repo) -> AiShare:
+    sent, total = repo.ai_share()
+    return AiShare(sent_by_ai=sent, total=total)
+
+
 @router.get("/tickets/{ticket_id}")
 def show(ticket_id: int, repo: Repo) -> TicketRecord:
     return found(repo, ticket_id)

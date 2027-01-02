@@ -13,11 +13,14 @@ STATUS = {
 def to_record(subject: str, body: str, result: dict) -> TicketRecord:
     draft, triage = result.get("draft"), result.get("triage")
     outcome = result["outcome"]
+    status = STATUS[outcome]
+    if outcome == "auto_sent" and draft and draft.kind == "answer":
+        status = "replied"
     return TicketRecord(
         # masked here too, so a failed workflow cannot leave raw data behind
         subject=mask_pii(subject)[0],
         body=mask_pii(body)[0],
-        status=STATUS[outcome],
+        status=status,
         outcome=outcome,
         reason=result["reason"],
         team=result.get("team") or (triage.queue if triage else None),

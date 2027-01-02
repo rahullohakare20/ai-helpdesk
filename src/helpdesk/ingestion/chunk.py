@@ -9,6 +9,10 @@ from helpdesk.ingestion.split import DATA, MANIFEST
 KNOWLEDGE = Path("knowledge")
 
 
+# the model still reads these, but nobody searches for them
+NOT_SEARCHED = ("If this does not work", "Never promise")
+
+
 def chunk_article(path: Path) -> list[Chunk]:
     """One chunk per '## ' section."""
     _, header, body = path.read_text(encoding="utf-8").split("---", 2)
@@ -18,6 +22,8 @@ def chunk_article(path: Path) -> list[Chunk]:
     sections = body.split("\n## ")[1:]  # skip the text above the first section
     for number, section in enumerate(sections, start=1):
         heading, content = section.split("\n", 1)
+        if meta.get("auto_answer") == "true" and heading in NOT_SEARCHED:
+            continue
         chunks.append(
             Chunk(
                 chunk_id=f"{meta['id']}#{number}",
