@@ -76,3 +76,4 @@ header button.on { background: #fff; border-color: #fff; color: #1f2347; }
 .queue summary { cursor: pointer; font-weight: 600; font-size: 0.85rem; margin: 0.75rem 0 0.4rem; }
 .queue summary span { color: var(--muted); font-weight: 400; }
 .queue ul { margin: 0; }
+.share { font-size: 0.9rem; margin-bottom: 0; }

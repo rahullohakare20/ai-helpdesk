@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -11,15 +12,31 @@ ASK = "Please send your invoice number."
 class FakeLLM:
     """Answers by the shape it is asked for."""
 
-    def __init__(self, priority="low", kind="question", only_asks=True, risk="none"):
+    def __init__(
+        self,
+        priority="low",
+        kind="question",
+        only_asks=True,
+        risk="none",
+        article="KB-007",
+        supported=True,
+        whole=True,
+        staff=False,
+    ):
+        check = {
+            "supported_by_articles": supported,
+            "answers_everything": whole,
+            "needs_staff_action": staff,
+        }
         self.answers = {
             "RiskCheck": f'{{"category": "{risk}"}}',
             "Triage": '{"type": "Request", "queue": "General Inquiry", '
             f'"priority": "{priority}"}}',
             "Draft": f'{{"kind": "{kind}", "reply": "{ASK}", '
-            '"article_ids": ["KB-007"]}',
+            f'"article_ids": ["{article}"]}}',
             "Grounding": '{"supported": true, "unsupported_claims": []}',
             "Rewrite": '{"query": "charged twice"}',
+            "AnswerCheck": json.dumps(check),
             "RequestOnly": f'{{"only_asks_for_details": {str(only_asks).lower()}}}',
         }
 
@@ -39,13 +56,14 @@ class FakeSearch:
 
 
 def run(body="I was charged twice", auto=True, similarity=0.8, **llm):
+    found = llm.get("article", "KB-007")
     fake = FakeLLM(**llm)
     services = Services(
         llm=fake,
         model="m",
         judge=fake,
         judge_model="j",
-        articles=FakeSearch("KB-007", similarity),
+        articles=FakeSearch(found, similarity),
         tickets=FakeSearch("t1"),
         reranker=SimpleNamespace(rerank=lambda q, docs: [1.0] * len(docs)),
         past_answers={"t1": "Thank you."},

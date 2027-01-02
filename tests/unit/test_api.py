@@ -31,7 +31,7 @@ class MemoryRepo:
         record.id = len(self.rows) + 1
         self.rows[record.id] = self.fingerprints[fingerprint] = record
         self.owners[record.id] = customer_id
-        if record.status == "waiting_customer":
+        if record.outcome == "auto_sent":
             sent = Decision(action="auto_sent", reply=record.final_reply)
             self.log.append((record.id, sent))
         return record
@@ -43,6 +43,10 @@ class MemoryRepo:
 
     def for_customer(self, customer_id):
         return [r for i, r in self.rows.items() if self.owners[i] == customer_id]
+
+    def ai_share(self):
+        sent = {i for i, d in self.log if d.action == "auto_sent"}
+        return len(sent), len(self.rows)
 
     def messages_today(self):
         replies = [d for _, d in self.log if d.action == "customer_replied"]
@@ -279,3 +283,11 @@ def test_the_customer_can_write_back_after_an_answer(api):
     again = api.post("/tickets/1/reply", json={"body": "still wrong"}, headers=KEY)
 
     assert again.json()["status"] == "waiting_review"
+
+
+def test_the_share_of_tickets_the_ai_sent(api):
+    api.post("/tickets", json={"body": "I was charged twice"}, headers=KEY)
+
+    share = api.get("/tickets/ai-share", headers=KEY).json()
+
+    assert share == {"sent_by_ai": 0, "total": 1}

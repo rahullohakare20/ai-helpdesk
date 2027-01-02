@@ -86,6 +86,7 @@ export function createApi(key: string) {
   return {
     queue: () => call<Ticket[]>("/reviews"),
     all: () => call<Ticket[]>("/tickets"),
+    aiShare: () => call<{ sent_by_ai: number; total: number }>("/tickets/ai-share"),
     get: (id: number) => call<Ticket>(`/tickets/${id}`),
     history: (id: number) => call<Decision[]>(`/tickets/${id}/history`),
     close: (id: number, note: string) => call<Ticket>(`/reviews/${id}/close`, { note }),

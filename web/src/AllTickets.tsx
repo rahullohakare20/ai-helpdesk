@@ -28,10 +28,18 @@ export default function AllTickets({ api, onRefused, onAnswer }: Props) {
   const [selected, setSelected] = useState<number | null>(null);
   const [history, setHistory] = useState<Decision[]>([]);
   const [search, setSearch] = useState("");
+  const [share, setShare] = useState({ sent_by_ai: 0, total: 0 });
   const [department, setDepartment] = useState("");
   const { busy, error, run } = useAction(onRefused);
 
-  const load = useCallback(() => run(async () => setTickets(await api.all())), [api, run]);
+  const load = useCallback(
+    () =>
+      run(async () => {
+        setTickets(await api.all());
+        setShare(await api.aiShare());
+      }),
+    [api, run],
+  );
 
   useEffect(() => {
     load();
@@ -68,6 +76,11 @@ export default function AllTickets({ api, onRefused, onAnswer }: Props) {
         <button onClick={load} disabled={busy}>
           Refresh
         </button>
+        {share.total > 0 && (
+          <p className="share">
+            Sent by AI: <strong>{share.sent_by_ai}</strong> of {share.total} tickets
+          </p>
+        )}
         <label>
           Search by ticket number
           <input inputMode="numeric" value={search} onChange={(e) => setSearch(e.target.value)} />

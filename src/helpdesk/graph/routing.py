@@ -13,6 +13,16 @@ TEAMS = {
     "KB-006": "Product Support",
     "KB-007": "Billing and Payments",
     "KB-008": "Sales and Pre-Sales",
+    "KB-101": "IT Support",
+    "KB-102": "Billing and Payments",
+    "KB-103": "Billing and Payments",
+    "KB-104": "Product Support",
+    "KB-105": "Product Support",
+    "KB-106": "Product Support",
+    "KB-107": "Billing and Payments",
+    "KB-108": "IT Support",
+    "KB-109": "Technical Support",
+    "KB-110": "Customer Service",
 }
 
 
@@ -40,15 +50,19 @@ def team_for(draft: Draft, triage: Triage) -> str:
 
 
 def why_not_auto(
-    draft: Draft, triage: Triage, auto_send: bool, used_backup: bool = False
+    draft: Draft,
+    triage: Triage,
+    auto_send: bool,
+    used_backup: bool = False,
+    safe_to_answer: bool = False,  # every article it cites is marked auto_answer
 ) -> str | None:
     """None means every rule allows it. Otherwise, the first rule that says no."""
     if not auto_send:
         return "auto-send is switched off"
     if used_backup:
         return "a backup model was used"
-    if draft.kind != "question":
-        return "the reply gives an answer, not only a question"
+    if draft.kind == "answer" and not safe_to_answer:
+        return "an agent must check answers from this help article"
     if triage.priority == "high":
         return "priority is high"
     return None
